@@ -33,6 +33,7 @@ const CONTRACT_SOURCE = {
   overthecap: "Year-by-year figures from OverTheCap.",
   "estimated-from-apy": "Cap hits estimated from the contract's average per year.",
   "estimated-minimum": "No contract on record; estimated at the league minimum.",
+  modeled: "No contract on record; modeled from the player's standing, draft slot and that year's cap.",
   "free-agent": "",
 };
 

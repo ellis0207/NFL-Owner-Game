@@ -82,7 +82,7 @@ export function teamPlayerIds(state: GameState, team: string): string[] {
 }
 
 export function deadMoney(state: GameState, team: string, year = leagueYear(state.date)): number {
-  const base = year === BASE_SEASON ? TEAM_BY_ID[team].cap2026.deadMoney : 0;
+  const base = year === BASE_SEASON ? TEAM_BY_ID[team].cap2026.deadMoney + (state.league?.openingDead?.[team] ?? 0) : 0;
   return base + (state.deadMoney[team]?.[String(year)] ?? 0);
 }
 

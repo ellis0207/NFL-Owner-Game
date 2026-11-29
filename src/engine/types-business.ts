@@ -473,6 +473,8 @@ export interface CompMove {
 export interface LeagueState {
   caps: Record<number, number>;
   rollover?: Record<string, Record<number, number>>;
+  /** A historical start's dead money when camp opened, by club (packcap.ts); counts in the start season like the 2026 data's. */
+  openingDead?: Record<string, number>;
   /** Unrestricted free agents heading to the market this spring, with the team they'd leave (until they sign). */
   expiring?: Record<string, string>;
   /** The draft their departures count for. */

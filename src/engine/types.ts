@@ -42,7 +42,7 @@ export interface ContractSeason {
 }
 
 export interface Contract {
-  source: "overthecap" | "estimated-from-apy" | "estimated-minimum" | "free-agent";
+  source: "overthecap" | "estimated-from-apy" | "estimated-minimum" | "free-agent" | "modeled";
   signedYear: number | null;
   years: number | null;
   totalValue: number | null;
@@ -52,6 +52,10 @@ export interface Contract {
   type: string | null;
   otcTeam: string | null;
   seasons: ContractSeason[];
+  /** Historical packs: the years the archive lost after the player was cut, estimated at the deal's average (pipeline/pack_contracts.py). New games only. */
+  rest?: ContractSeason[];
+  /** Historical packs: a modeled deal (or that season's minimum) for a veteran the archive has no deal for. New games only. */
+  revised?: Contract;
 }
 
 /** One season of public stats. Keys are short names; absent means zero. */
@@ -304,6 +308,8 @@ export interface TeamData {
   roof: string;
   surface: string;
   cap2026: { adjustedCap: number; deadMoney: number };
+  /** Historical packs: modeled dead money from players released before camp (pipeline/pack_contracts.py). New games only. */
+  openingDead?: number;
 }
 
 export type GameType = "PRE" | "REG" | "POST";

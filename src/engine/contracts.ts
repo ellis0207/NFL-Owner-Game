@@ -134,8 +134,24 @@ function lastRealYear(c: PlayerData["contract"]): number {
 export function originalDeal(id: string): Deal {
   let d = dataDeals.get(id);
   if (d) return d;
+  d = dataDeal(PLAYER_BY_ID[id], PLAYER_BY_ID[id].contract);
+  dataDeals.set(id, d);
+  return d;
+}
+
+/**
+ * A historical pack's deal as a new game takes it (pipeline/pack_contracts.py): a modeled deal for a
+ * veteran the archive has none for, or the years it lost added back; null when the deal stands as recorded.
+ */
+export function completedDeal(id: string): Deal | null {
   const p = PLAYER_BY_ID[id];
-  const c = p.contract;
+  if (p?.contract.revised) return dataDeal(p, p.contract.revised);
+  const rest = p?.contract.rest;
+  return rest?.length ? dataDeal(p, { ...p.contract, seasons: [...p.contract.seasons, ...rest] }) : null;
+}
+
+function dataDeal(p: PlayerData, c: PlayerData["contract"]): Deal {
+  let d: Deal;
   const lastReal = lastRealYear(c);
   const years: DealYear[] = c.seasons.map((s) => {
     // Years past the real length are void years: only what OverTheCap counts on the cap stays.
@@ -162,7 +178,6 @@ export function originalDeal(id: string): Deal {
     guaranteedAtSigning: c.guaranteed ?? 0,
     years,
   };
-  dataDeals.set(id, d);
   return d;
 }
 

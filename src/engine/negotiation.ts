@@ -23,7 +23,7 @@ import { gradeDeal } from "./grades";
 import { leakStory, ownerLeverage } from "./outlets";
 import { money, news, send } from "./inbox";
 import { PLAYER_BY_ID, RULES, TEAM_BY_ID, TEAMS, teamLabel } from "./league";
-import { capScale, invalidateMarket, marketCeiling, marketPrice, teamValue } from "./market";
+import { capScale, invalidateMarket, marketCeiling, marketPrice, moneyDemand, teamValue } from "./market";
 import { gaussian, rngFor } from "./rng";
 import { schemeFit, staffEffects, teamStaff } from "./staff";
 import { standings } from "./standings";
@@ -726,6 +726,7 @@ function voidExposure(state: GameState, team: string, year: number): number {
 }
 
 function cpuExtensions(state: GameState): void {
+  const awash = moneyDemand(state) > 1;
   const rng = rngFor(state.seed, `cpu-ext:${state.date}`);
   const year = leagueYear(state.date);
   // Teams do most extensions in camp and early in the season, and re-sign their own free agents before the market opens.
@@ -738,13 +739,18 @@ function cpuExtensions(state: GameState): void {
     if (t.id === state.userTeam) continue;
     // A team with void money about to hit gets to work on it.
     const exposed = state.settings.capRules === "real" && voidExposure(state, t.id, year) >= 15_000_000;
-    if (rng() > (exposed ? Math.max(busy, offseason ? 0.35 : 0.08) : busy)) continue;
+    // A club sitting on far more room than it needs, this year and next, gets its starters signed early, a year out as
+    // well as in the last year. Next year's room alone doesn't count: every club has it before free agency.
+    const flush = awash && capSummary(state, t.id, year).space > 0.1 * salaryCap(state, year)
+      && capSummary(state, t.id, year + 1).space > 0.15 * salaryCap(state, year + 1);
+    if (rng() > (exposed ? Math.max(busy, offseason ? 0.35 : 0.08) : busy) * (flush ? 3 : 1)) continue;
     const candidates = Object.keys(state.players).filter((id) => {
       const ps = state.players[id];
       if (ps.team !== t.id || ps.status === "fa" || ps.status === "ps" || state.negotiations[id]?.status === "open") return false;
       if (state.negotiations[id] && state.negotiations[id].team === t.id && daysBetween(state.negotiations[id].opened, state.date) < 60) return false;
       const deal = dealOf(state, id);
-      return !!deal && dealYearsLeft(deal, year) === 1 && extensionEligibility(state, id).ok;
+      const left = dealYearsLeft(deal, year);
+      return !!deal && (left === 1 || flush && left === 2) && extensionEligibility(state, id).ok;
     });
     // Void years about to accelerate: an extension keeps that money spread out instead of landing at once.
     const voids = (id: string) => dealOf(state, id)!.years.filter((y) => y.void).reduce((s, y) => s + y.proration, 0);

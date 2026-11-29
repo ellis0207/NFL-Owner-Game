@@ -1,4 +1,5 @@
 // The game clock: starting a new game and moving the league forward one day.
+import { applyPackMoney } from "./packcap";
 import { causesDaily } from "./causes";
 import { archiveDaily } from "./archive";
 import { constructionDaily } from "./construction";
@@ -176,6 +177,7 @@ export function newGame(userTeam: string, ownerName: string, settings: Settings,
     ...(PACK ? { era: { start: BASE_SEASON, alt: !!settings.altHistory } } : {}),
   };
   applySeason(state);
+  applyPackMoney(state);
   eraStartControl(state);
   ensureStaff(state);
   ensureLeases(state);

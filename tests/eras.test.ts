@@ -179,7 +179,10 @@ describe("historical starts", () => {
     expect(car).toContain("HC Dom Capers");
     expect(car).toContain("GM Bill Polian");
     expect(s.schedule!.filter((g) => g.type === "REG").length).toBe(240);
-    expect(e.TEAMS.filter((t) => e.capSummary(s, t.id).space < 0).length).toBe(0);
+    // The owner's own club can land a little over once its draft class signs (the league then holds its signings
+    // until it makes room, capplan.ts); every CPU club is under.
+    expect(e.TEAMS.filter((t) => t.id !== s.userTeam && e.capSummary(s, t.id).space < 0).length).toBe(0);
+    expect(e.capSummary(s, s.userTeam).space).toBeGreaterThan(-0.03 * e.RULES.salaryCap);
   }, 600_000);
 
   it("a 1995 start: the Browns move to Baltimore for 1996 and Cleveland's new club is awarded", async () => {

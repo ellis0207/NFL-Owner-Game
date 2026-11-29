@@ -528,6 +528,8 @@ def build(season: int) -> Path:
     path.write_bytes(gzip.compress(raw, 9, mtime=0))
     from pack_careers import add as add_careers
     add_careers(season)
+    from pack_contracts import complete as complete_contracts
+    complete_contracts(season)
     reg = [g for g in schedule if g["type"] == "REG"]
     by_team = {}
     for p in players:
