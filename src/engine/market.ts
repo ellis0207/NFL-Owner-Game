@@ -5,8 +5,9 @@
 // player, public stats, age, injury history and recent contracts). True value
 // uses hidden ability and each team's scheme, read through that team's staff.
 import { dealOf, leagueYear, originalDeal, salaryCap } from "./contracts";
+import { capSummary } from "./cap";
 import { ageOn } from "./dates";
-import { BASE_SEASON, HIDDEN_RATINGS, PLAYER_BY_ID, PLAYERS, RULES } from "./league";
+import { BASE_SEASON, HIDDEN_RATINGS, PLAYER_BY_ID, PLAYERS, RULES, TEAMS } from "./league";
 import { ability, perceivedAbility, schemeFit, staffEffects } from "./staff";
 import { seasonTotals } from "./stats";
 import type { Deal, GameState, Position } from "./types";
@@ -251,13 +252,36 @@ function curves(state: GameState): Record<string, Curve> {
     const now = c![pos] ? topFive(pts[pos].map((x) => x.s).sort((a, b) => a - b)) : 0;
     return base[pos] && now ? Math.max(0.9, Math.min(1.3, now / base[pos])) : 1;
   };
+  const demand = moneyDemand(state);
   for (const [pos, curve] of Object.entries(c)) {
     const near = NEIGHBORS[pos as Position] ?? [];
     if (near.length) curve.spill = 1 + 0.25 * near.reduce((sum, n) => sum + heat(n) - 1, 0) / near.length;
+    curve.spill *= demand;
   }
   curveCache.set(state, { date: state.date, curves: c });
   return c;
 }
+
+/**
+ * Money chasing players: when most clubs have room they can't spend, agents
+ * ask for more and get it (the market jumps the spring the cap does). Measured
+ * on the league's median room this league year, nothing at AWASH
+ * or less (a modern league never gets there once camp opens), half again at 16%, up to two and a half times when clubs sit on
+ * three-tenths of the cap. Without
+ * it a league whose going rate starts low never spends its cap: the room
+ * carries over and grows every year.
+ */
+export function moneyDemand(state: GameState): number {
+  const year = leagueYear(state.date);
+  if (state.settings?.capRules !== "real" || termsFor(year).uncapped) return 1;
+  const cap = salaryCap(state, year);
+  const room = TEAMS.filter((t) => t.id !== state.userTeam).map((t) => capSummary(state, t.id, year).space / cap).sort((a, b) => a - b);
+  const mid = room[Math.floor(room.length / 2)] ?? 0;
+  return Math.min(2.5, 1 + 6 * Math.max(0, mid - AWASH));
+}
+
+/** Median room past which a league has more money than players to spend it on. */
+const AWASH = 0.08;
 
 /** Pool-adjacent-violators: the average share paid at each level of view, never falling as the view rises. */
 function goingRate(list: { v: number; s: number }[]): { views: number[]; shares: number[] } {

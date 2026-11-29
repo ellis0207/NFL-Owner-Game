@@ -644,9 +644,16 @@ function startOffseason(state: GameState): void {
   const league = (state.league ??= { caps: {} });
   delete state.irReturns;
   league.rollover ??= {};
+  // With no cap (before 1994, and 2010) there's nothing to carry: each owner sets next year's payroll afresh.
+  const capped = !termsFor(RULES.season).uncapped;
+  // Clubs declare how much room to carry (a choice since 2011). A CPU front office that couldn't spend
+  // its room this year doesn't bank all of it: it carries at most a tenth of next year's cap, or the
+  // leftovers of a league that underspends pile up every year until clubs sit on half the cap.
+  const keep = 0.1 * salaryCap(state, NEXT);
   for (const t of TEAMS) {
     // The season's books are closed: what's left rolls over (adjusted for moves made before the league year).
-    league.rollover[t.id] = { [NEXT]: Math.max(0, capSummary(state, t.id, RULES.season).space) };
+    const left = Math.max(0, capSummary(state, t.id, RULES.season).space);
+    league.rollover[t.id] = capped ? { [NEXT]: t.id === state.userTeam ? left : Math.min(left, keep) } : {};
   }
   for (const t of TEAMS) {
     const ps: string[] = [];
@@ -686,7 +693,7 @@ function startOffseason(state: GameState): void {
     `Key dates: tags from ${shortDate(KEY.franchiseTagWindowOpens)} to ${shortDate(KEY.franchiseTagDeadline)}, the negotiating window on ${shortDate(KEY.negotiatingWindowOpens)}, ` +
     `and the new league year on ${shortDate(KEY.newLeagueYear)}, when free agency opens and unsigned deals expire. Until the window opens, only we can talk to our own free agents. ` +
     `We pick ${ordinal(pick)} in the draft on ${shortDate(KEY.draftStart)}. Projected ${NEXT} cap space is ${money(capSummary(state, user, NEXT).space)}, ` +
-    `including ${money(league.rollover[user][NEXT])} of unused ${RULES.season} space we carry over.`);
+    `${capped ? `including ${money(league.rollover[user][NEXT] ?? 0)} of unused ${RULES.season} space we carry over.` : "with nothing carried over: there is no cap to carry it under."}`);
 }
 
 function futuresDeal(state: GameState, team: string, id: string): Deal {

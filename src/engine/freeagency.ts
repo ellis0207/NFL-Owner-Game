@@ -33,7 +33,7 @@ import { signer } from "./executives";
 import { gradeDeal } from "./grades";
 import { money, news, send } from "./inbox";
 import { HIDDEN_RATINGS, PLAYER_BY_ID, RULES, TEAMS, teamLabel } from "./league";
-import { capScale, invalidateMarket, marketCeiling, marketPrice, marketView, teamValue } from "./market";
+import { capScale, invalidateMarket, marketCeiling, marketPrice, marketView, moneyDemand, teamValue } from "./market";
 import { offerValue, STARTERS, teamQuality } from "./negotiation";
 import { lockedSpace } from "./capplan";
 import { faClass, futureRoom, isOffseason, NEXT, off, plannedSpace, tenderCompensation } from "./offseason";
@@ -779,6 +779,8 @@ function offerTerms(state: GameState, fa: FreeAgent, apy: number, rng: () => num
 }
 
 function cpuBids(state: GameState, day: number): void {
+  // Only in a league awash in room do flush clubs shop for depth and pay up; a modern league spends its cap anyway.
+  const awash = moneyDemand(state) > 1;
   const m = market(state);
   const open = Object.values(m).filter((fa) => fa.status === "open" && fa.base >= minNext(fa.player) * 1.4 && !(fa.lastLook && fa.lastLook.until >= state.date));
   if (!open.length) return;
@@ -808,6 +810,9 @@ function cpuBids(state: GameState, day: number): void {
     }
     const need = needs(state, team);
     const eye = staffEffects(team).gmEval;
+    // A club sitting on far more room than it needs shops for upgrades anywhere and pays up to land them,
+    // the way flush clubs do every March; otherwise the room only carries over and grows.
+    const rich = !awash || team === state.userTeam ? 0 : Math.min(0.5, Math.max(0, budget / salaryCap(state, NEXT) - 0.12) * 2);
     const aggr = Math.min(1, Math.max(0, Math.min(1, Math.max(0, budget / (40 * least))) * 0.5 + rngFor(state.seed, `fa-aggr:${team}`)() * 0.5 + styleLean(state, team)));
     const scored = open.map((fa) => {
       const pos = PLAYER_BY_ID[fa.player].position;
@@ -818,11 +823,11 @@ function cpuBids(state: GameState, day: number): void {
       const view = perceivedAbility(state, fa.player, `gm:${team}`, eye);
       const upgrade = view - n.starterView;
       // A clear upgrade on a starter is always worth a call; depth only when the room is thin.
-      if (upgrade <= 1 && n.have >= n.depth) return null;
-      const weight = n.have < n.starters ? 1.6 : upgrade > 1 ? 1 + Math.min(0.8, upgrade / 12) : n.have < n.depth ? 0.45 : 0.15;
+      if (upgrade <= (rich > 0 ? -2 : 1) && n.have >= n.depth) return null;
+      const weight = n.have < n.starters ? 1.6 : upgrade > 1 ? 1 + Math.min(0.8, upgrade / 12) : n.have < n.depth ? 0.45 : rich > 0 ? 0.4 + rich : 0.15;
       // Nobody chases a player whose price is past what they think he's worth.
       const v = teamValue(state, team, fa.player, NEXT);
-      if (v * 1.15 < fa.floor) return null;
+      if (v * (1.15 + rich * 0.4) < fa.floor) return null;
       return { fa, weight, v };
     }).filter((x): x is { fa: FreeAgent; weight: number; v: number } => !!x)
       .sort((a, b) => b.v * b.weight - a.v * a.weight)
@@ -834,7 +839,7 @@ function cpuBids(state: GameState, day: number): void {
       // The first days of free agency run hot: teams stretch to land their targets, and the ones linked in the rumors most of all.
       const hot = day <= 1 && state.league?.linked?.[fa.player]?.includes(team) ? 0.05 : 0;
       // Even a bidding war stops at a record deal for the position.
-      const max = Math.min(marketCeiling(state, PLAYER_BY_ID[fa.player].position, NEXT) * 1.04, v * (0.95 + 0.2 * aggr + (day <= 3 ? 0.06 : 0) + hot) * (weight >= 1 ? 1 : 0.9));
+      const max = Math.min(marketCeiling(state, PLAYER_BY_ID[fa.player].position, NEXT) * 1.04, v * (0.95 + 0.2 * aggr + (day <= 3 ? 0.06 : 0) + hot + rich * 0.4) * (weight >= 1 ? 1 : 0.9));
       const mine = fa.offers.find((o) => o.team === team);
       const rival = bestRival(state, fa.player, team);
       let apy: number;
@@ -851,7 +856,8 @@ function cpuBids(state: GameState, day: number): void {
         if (apy <= mine.apy * 1.01) continue;
       } else {
         // In the first days teams open near the market to get in the door.
-        const open0 = day <= 2 ? 0.95 + 0.1 * rng() : 0.88 + 0.12 * rng();
+        // A club with money to burn opens high to be sure of its man, as flush clubs do.
+        const open0 = (day <= 2 ? 0.95 + 0.1 * rng() : 0.88 + 0.12 * rng()) + rich * 0.8;
         apy = rival ? Math.min(max, rival.offer.apy * (1.02 + 0.05 * rng())) : Math.min(max, fa.base * open0);
         if (apy < minNext(fa.player) * 1.1) continue;
       }
