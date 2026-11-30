@@ -36,7 +36,7 @@ import { HIDDEN_RATINGS, PLAYER_BY_ID, RULES, TEAMS, teamLabel } from "./league"
 import { capScale, invalidateMarket, marketCeiling, marketPrice, marketView, moneyDemand, teamValue } from "./market";
 import { offerValue, STARTERS, teamQuality } from "./negotiation";
 import { lockedSpace } from "./capplan";
-import { faClass, futureRoom, isOffseason, NEXT, off, plannedSpace, tenderCompensation } from "./offseason";
+import { faClass, futureRoom, isOffseason, NEXT, off, plannedSpace, spendable, tenderCompensation } from "./offseason";
 import { gaussian, rngFor } from "./rng";
 import { bodiesAt, claimView, depthChart, logMove, MAX_ON_90, practiceSquad, releasePlayer, rosterRoom, rosterStatusNow, weakestOnRoster } from "./roster";
 import { perceivedAbility, schemeFit, staffEffects, teamStaff } from "./staff";
@@ -560,7 +560,7 @@ function cpuStreetSignings(state: GameState): void {
     if (team === state.userTeam && mode(state, "signings") === "owner") continue;
     const rng = rngFor(state.seed, `street:${team}:${state.date}`);
     if (rng() > 0.35) continue;
-    const space = state.settings.capRules === "real" ? capSummary(state, team).space - 2_000_000 : Infinity;
+    const space = state.settings.capRules === "real" ? (team === state.userTeam ? capSummary(state, team).space : spendable(state, team)) - 2_000_000 : Infinity;
     if (space < 1_000_000) continue;
     const chart = depthChart(state, team);
     let best: { id: string; gain: number; price: number } | null = null;
@@ -695,6 +695,9 @@ function cpuCampBodies(state: GameState): void {
       .map((fa) => ({ id: fa.player, v: claimView(state, team, fa.player) + rng() * 3 }))
       .sort((a, b) => b.v - a.v)[0];
     if (!pick) continue;
+    // A camp body still has to fit under the cap: a club that only just got under it on the new league
+    // year can't add a deal it has no room for.
+    if (capSummary(state, team).space < Math.max(minFor(pick.id, year), freeAgentPrice(state, pick.id))) continue;
     signStreetFreeAgent(state, team, pick.id);
     if (team === state.userTeam) {
       send(state, "transaction", gmName(state), "Camp signing",

@@ -259,7 +259,7 @@ league year opens. Teams trade players and picks in the next three drafts
 condition: it moves up a round if the player traded plays half the snaps, reaches a stat
 mark or is extended, or if the team makes the playoffs, and a 1st can be top-3, 5 or 10
 protected (next year's 1st goes instead). Conditions settle the day after the Super Bowl,
-at the new league year for extensions, or when the draft order is set for protection.
+at the new league year for extensions, or when the draft order is set for protection. CPU clubs budget for the whole season (the practice squad, the last spots on the 53 and injury signings count once it starts), so the weeks before the deadline bring a run of deals: contenders pay for the playoff run and send a backup's salary back when the money doesn't fit.
 Clubs also swap players: a team thin at one spot calls with a player from a spot where it
 has depth, both sides coming out ahead by their own read, sometimes with a pick to even it
 out. The owner gets these calls too, on the Trades page under Offers. The

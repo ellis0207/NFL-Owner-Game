@@ -41,16 +41,19 @@ that day). Any club over is a hard error.
 | Seconds to simulate a season | 0 to 150 | Decades runs level off near 100 s; much slower means a hot loop crept in |
 | Compressed save growth per season | 0 to 300 KB | Early seasons add 200 to 280 KB while capped logs fill; growth slows after |
 | Head coaches fired per season | 2 to 12 | Real league: 4 to 10 changes a year |
-| Trades per league year | 20 to 60 | Real league: 30 to 50 with a deadline rush (skipped for a new game's first year, which starts after the offseason's trades) |
+| Trades per league year | 30 to 90 | Real league: the draft alone has run 25 to 41 trades (41 in 2023, the record), plus about 10 in March, a few at the cutdown and 10 to 18 in the deadline's last weeks since 2017 (fewer before), so 60 to 90 in all (skipped for a new game's first year, which starts after the offseason's trades) |
 | Top QB deal as a share of the cap | 0.12 to 0.27 | `marketCeiling` holds the top near 25% |
 | Change in players worth over 8% of the cap, first to last season | -35% to +35% | Talent supply steady, no flood or drought |
 | Standard deviation of win percentage | 0.13 to 0.25 | NFL seasons sit near 0.18 to 0.20 |
 | Relocations per season | 0 to 0.5 | CPU moves should be rare |
+| CPU clubs over the cap at the trade deadline | 0 to 4 | In the season the practice squad and reserve count too; a club that budgeted only for the spring's top 51 can't take on a player at the deadline (most were, before the season reserve in `plannedSpace` and the cutdown check in `capMovesDaily`) |
 | CPU clubs with negative cash | 0 to 4 | A few struggling clubs is fine; a wave means revenue or costs broke |
 | Player stat marks (`STAT_RANGES` in `tests/statspread.ts`) | e.g. 16 to 30 1,000-yard receivers, 12 to 28 players with 10 sacks, reception leader 110 to 150 | From the 2023-2025 seasons in the player data: the owner reads talent through stats, so they must spread like the real league's. One season can wander outside a range; a mark outside it every season is a tuning task |
 
 The ranges live in `RANGES` at the top of `tests/balance-report.ts`; change
 both together.
+
+The five football engines are read from season-end saves by `tests/engines-report.ts` (make them with `SAVE_DIR=<dir>` on this report): roster ages and players used, trades by month with the deadline stretch and the cutdown, draft classes' starters by round, head coach tenure, the top deal at each position and CPU cap room.
 
 Coaching is checked by its own report, `tests/coaching-report.ts [seasons] [seed]`: the top quarter of head coaches should win 1 to 1.5 games a season more than the bottom quarter beyond what their rosters explain, and the roster's talent should stay the biggest single factor.
 
