@@ -23,6 +23,7 @@ const PREFIX: Record<string, string[]> = {
   "rooms/office.css": ["bd-"],
   "rooms/league.css": ["lg-"],
   "rooms/game.css": ["ut-"],
+  "rooms/booth.css": ["bt-"],
   "lab.css": ["sl-", "district-labels"],
   "frontdoor.css": ["fd-"],
 };

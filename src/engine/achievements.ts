@@ -111,7 +111,7 @@ export const ACHIEVEMENT_BY_ID: Record<string, Achievement> = Object.fromEntries
 
 /** Check every achievement not yet earned; returns the ones earned now. */
 export function checkAchievements(state: GameState): Achievement[] {
-  if (state.tutorial) return [];
+  if (state.tutorial || state.spectator) return [];
   const a = (state.achievements ??= { earned: {} });
   a.startValue ??= valuation(state, state.userTeam);
   const c = context(state);

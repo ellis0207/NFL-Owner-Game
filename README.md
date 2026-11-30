@@ -16,6 +16,15 @@ the data sources, what's made up and the credits; a notice points to it once
 after each update, and the title screen shows the version. It's an unofficial
 fan game, not affiliated with the NFL, the NFL Players Association or any club.
 
+Spectator mode (version 2.0): "Watch the league" on the title screen starts a
+game with no club of your own. Every club is run by its own people, and the
+pages are built for watching: Live, Games (any game live or replayed), Storylines
+(alerts for upsets, records, milestones, trades, firings and the playoffs),
+Clubs, Recaps and Real vs. ours (each season beside the real NFL's, 1980-2025;
+later seasons beside 2025). Auto-play runs live, fast, by days or by weeks,
+jumps to opening day, the playoffs, the Super Bowl or the draft, and stops for
+big moments, every story or never.
+
 Playable: pick a team, run camp and the cut to 53, play the full 2026
 season hour by hour through Super Bowl LXI, then run the 2027 offseason and the
 2027 draft. The clock moves 1, 4 or 8 hours, a day, a week or to your next
@@ -1326,6 +1335,7 @@ npm run build   # dist/index.html (single file) and dist/game.html (claude.ai pa
   The field view's animated players are `ui/anim/` (`read.ts` reads a row of the log as a play, `build.ts` works it out frame by frame for all 22 players from the lineups the log keeps and the play book, `book.ts` holds the shapes, `assets.ts` loads and tints the sprites, `FieldPlayers.tsx` draws them); the art in `assets/anim/` is made by the Blender scripts in `pipeline/anim/` (see its README) and ships beside the page as `anim/`.
   The play-by-play recorder and drive chart are `playlog.ts`, the field view's reading of a log `gamecast.ts` (drawn by `ui/GameCast.tsx`), officials and replay `officials.ts`, and game-day operations checks and questions to the league office `gameops.ts`.
   Local sponsors and radio/TV deals are `commerce.ts` (with `sponsors.ts` for rights, naming, deliverables and defaults), the ticket office `ticketing.ts`, the fan base and market `fans.ts`, merchandise and the brand `merch.ts`, team media `teammedia.ts`, game-day operations `venue.ts`, building upkeep `facilities.ts`, the foundation and player services `community.ts`, travel, security and technology `departments.ts`, stadium and facility projects `projects.ts`, the home-game price calls and the spring budget review `ownercalls.ts`, the stadium's grounds (seating sections, parking lots, transit, closures for work) `grounds.ts`, and offseason grades, fan expectations and storylines `review.ts`.
+  Spectator mode (no club of the player's own, the followed club run by its staff, alerts, auto-play runs, real-history comparisons from `data/real-history/seasons.json` built by `pipeline/real_history.py`) is `spectator.ts`; its pages are `ui/Spectate.tsx` and `ui/screens/Spectator*.tsx`, with their own sidebar (`SPECTATOR_NAV`) and room (`booth`).
   Historical starts: `pack.ts` loads a season's pack (`data/packs/<year>.json.gz`, from `pipeline/history_pack.py`) before the engine; `eras.ts` holds the era rules, real caps, old homes, names and owners; `eraevents.ts` plays the real timeline forward; `packscale.ts` lays small packs' ratings and staff on the 2026 scale; `custompack.ts` checks and applies custom league packs; `packcap.ts` gives a new game the money `pipeline/pack_contracts.py` adds to a pack (deals the archive cut short run their length, modeled deals for veterans it had none for, and each club's dead money when camp opened), so clubs open near the cap the way real ones did.
 - `src/ui/` React screens. `nav.ts` groups the pages for the sidebar and page search, and names each group's room; `Masthead.tsx` is every page's header (room picture, title, hint) and the sidebar icons; `kit.tsx` holds shared tiles, cards, callouts and meters; styles are in `ui/styles/` (`base.css`, `masthead.css`, `kit.css`, one file per room in `rooms/`, and the field view, hover cards, Hall of Fame and media front pages in their own files). The room pictures in `assets/art/` come from the Blender scenes in `pipeline/art/` and ship beside the page as `art/`; `Tabs.tsx` sets long tab lists out in labeled rows (the Business page). Hover cards: `tip.ts` (`tip(kind, ...)` marks an element), `tips.tsx` (each card, read from live state), `TipLayer.tsx` (hover, nested cards, long press, plain `title` text in the same style).
 - `src/save/` autosave (IndexedDB), cloud saves and save files.

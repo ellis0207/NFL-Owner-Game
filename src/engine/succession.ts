@@ -642,7 +642,8 @@ function note(state: GameState, text: string): void {
 }
 
 export function successionDaily(state: GameState): void {
-  if (state.succession?.ended) return;
+  // A spectator owns nothing, so nothing passes on.
+  if (state.succession?.ended || state.spectator) return;
   const s = succession(state);
   if (s.review && state.date >= s.review) committeeDecides(state);
   const sale = s.sale;

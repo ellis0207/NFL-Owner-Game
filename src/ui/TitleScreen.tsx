@@ -8,7 +8,7 @@ import { connectCloud, SLOTS, type Cloud, type SlotInfo, type Slot } from "../sa
 import { peekAutosave, readAutosave, type AutosaveInfo } from "../save/local";
 import { SOURCES, VERSION, WHATS_NEW } from "./release";
 
-export function TitleScreen({ onNew, onLoad, onTutorial }: { onNew: () => void; onLoad: (s: GameState) => void; onTutorial: () => void }) {
+export function TitleScreen({ onNew, onWatch, onLoad, onTutorial }: { onNew: () => void; onWatch: () => void; onLoad: (s: GameState) => void; onTutorial: () => void }) {
   const [auto, setAuto] = useState<AutosaveInfo | null>(null);
   const [cloud, setCloud] = useState<Cloud | null>(null);
   const [slots, setSlots] = useState<Partial<Record<Slot, SlotInfo>>>({});
@@ -63,6 +63,10 @@ export function TitleScreen({ onNew, onLoad, onTutorial }: { onNew: () => void; 
           <button className="fd-tile fd-primary" onClick={onNew}>
             <span className="fd-tile-icon"><Icon name="key" size={22} /></span>
             <span className="fd-tile-text"><b>New game</b><small>Pick a club and take over</small></span>
+          </button>
+          <button className="fd-tile" onClick={onWatch}>
+            <span className="fd-tile-icon"><Icon name="tv" size={22} /></span>
+            <span className="fd-tile-text"><b>Watch the league</b><small>Spectator mode: own nothing, watch history play out and the future unfold</small></span>
           </button>
           <button className="fd-tile" onClick={onTutorial}>
             <span className="fd-tile-icon"><Icon name="book" size={22} /></span>

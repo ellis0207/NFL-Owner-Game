@@ -53,6 +53,12 @@ const ICON: Record<string, ReactNode> = {
   office: <><path d="M2 6l6-3.5L14 6" /><path d="M3 14h10" /><path d="M4.5 7v5.5M8 7v5.5M11.5 7v5.5" /></>,
   // A trophy.
   league: <><path d="M5 2.5h6v3a3 3 0 0 1-6 0z" /><path d="M5 4H3a2 2 0 0 0 2 2.5M11 4h2a2 2 0 0 1-2 2.5" /><path d="M8 8.5V11M5.5 13.5h5l-.6-2.5H6.1z" /></>,
+  // A broadcast camera.
+  watch: <><rect x="2" y="5" width="9" height="7" rx="1" /><path d="M11 7.5l3-1.8v6.6L11 10.5" /><circle cx="5" cy="8.5" r="1.3" /></>,
+  // A compass rose for the league at large.
+  around: <><circle cx="8" cy="8" r="6" /><path d="M8 3.5l1.6 4.5L8 12.5 6.4 8z" /></>,
+  // A clock face turning back.
+  story: <><circle cx="8" cy="8.5" r="5.5" /><path d="M8 5.5v3l2 1.5M2.5 4.5L4 6" /></>,
   // A gear.
   game: <><circle cx="8" cy="8" r="2.2" /><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4L5 11M11 5l1.4-1.4" /></>,
 };

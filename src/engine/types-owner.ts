@@ -232,7 +232,7 @@ export interface InvestorsState {
 
 /** How the player holds their club: in control, as a minority partner, or as a buyer still looking. */
 export interface TenureState {
-  role: "control" | "minority" | "buyer";
+  role: "control" | "minority" | "buyer" | "spectator";
   /** A minority partner's share. */
   stake?: number;
   /** Who controls the club when the player doesn't. */

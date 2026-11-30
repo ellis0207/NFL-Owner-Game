@@ -3,7 +3,7 @@ import { staff } from "../engine/coaches";
 import { EXEC_ROLES } from "../engine/executives";
 import { PLAYERS, TEAMS, teamLabel } from "../engine/league";
 import type { GameState } from "../engine/types";
-import { PAGE_HINT, SCREENS, groupOf, pageLabel, type Screen } from "./nav";
+import { PAGE_HINT, activeScreens, groupOf, pageLabel, type Screen } from "./nav";
 import { useUi } from "./ui";
 
 interface Hit { label: string; detail: string; go: () => void }
@@ -17,7 +17,7 @@ export function SearchBox({ game, go }: { game: GameState; go: (s: Screen) => vo
     if (t.length < 2) return [];
     const out: Hit[] = [];
     // Pages come first, so typing "cap" or "tickets" jumps straight there.
-    for (const s of SCREENS) {
+    for (const s of activeScreens()) {
       if (out.length >= 3) break;
       if (`${s} ${pageLabel(s)} ${PAGE_HINT[s]}`.toLowerCase().includes(t)) out.push({ label: pageLabel(s), detail: `${groupOf(s).label} page`, go: () => go(s) });
     }

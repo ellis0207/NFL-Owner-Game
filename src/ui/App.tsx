@@ -41,6 +41,16 @@ function backToNew(): boolean {
   } catch { return false; }
 }
 
+/** The New game screen's mode survives its season switch: the spectator's setup reopens as it was left. */
+export const WATCH_KEY = "nfl-new-watch";
+function watchingNew(): boolean {
+  try {
+    const v = sessionStorage.getItem(WATCH_KEY) === "1";
+    sessionStorage.removeItem(WATCH_KEY);
+    return v;
+  } catch { return false; }
+}
+
 export function applyTeamColors(team: string | null): void {
   const [primary, secondary] = team ? TEAM_COLORS[team] : ["#2b3a4a", "#9fb0c0"];
   const root = document.documentElement.style;
@@ -58,10 +68,12 @@ export function App({ initial: given }: { initial?: GameState }) {
   const [game, setGame] = useState<GameState | null>(initial ?? null);
   const [view, setView] = useState<View>(() => (initial ? "game" : backToNew() ? "new" : "title"));
   const [tick, bump] = useReducer((x: number) => x + 1, 0);
+  const [spectate, setSpectate] = useState(() => watchingNew());
   const stateRef = useRef(game);
   stateRef.current = game;
 
-  useEffect(() => applyTeamColors(view === "game" && game ? game.userTeam : null), [view, game]);
+  // A spectator who follows no club gets the league's neutral colors.
+  useEffect(() => applyTeamColors(view === "game" && game && game.spectator?.follow !== false ? game.userTeam : null), [view, game]);
 
   // Keep the game across page updates while it is open.
   useEffect(() => {
@@ -102,9 +114,9 @@ export function App({ initial: given }: { initial?: GameState }) {
     </div>
   );
 
-  if (view === "new") return <>{banner}<NewGame onStart={start} onBack={() => setView("title")} /></>;
+  if (view === "new") return <>{banner}<NewGame key={String(spectate)} spectate={spectate} onStart={start} onBack={() => setView("title")} /></>;
   if (view === "game" && game) {
     return <>{banner}<GameShell game={game} tick={tick} changed={bump} onLoad={start} onQuit={() => setView("title")} /></>;
   }
-  return <>{banner}<TitleScreen onNew={() => setView("new")} onLoad={start} onTutorial={() => start(newTutorial())} /></>;
+  return <>{banner}<TitleScreen onNew={() => { setSpectate(false); setView("new"); }} onWatch={() => { setSpectate(true); setView("new"); }} onLoad={start} onTutorial={() => start(newTutorial())} /></>;
 }
