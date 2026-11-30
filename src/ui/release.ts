@@ -1,11 +1,12 @@
 // The game's version, what changed in it, and where its facts come from. The
 // About page, the title screen and the one-time "what's new" notice read this.
 
-export const VERSION = "1.9";
+export const VERSION = "2.0";
 export const RELEASED = "2026-11-30";
 
 /** What changed in this version, in the words the About page and the title screen show. */
 export const WHATS_NEW: { title: string; text: string }[] = [
+  { title: "Spectator mode: watch the league", text: "Pick \"Watch the league\" on the title screen to own nothing and let every club run itself. Start in any season from 1980 and watch real history get rewritten, or start today and watch the future. The pages are built for watching: Live (what's on now, the big stories, the playoff picture and the stat races), Games (any game live or replayed play by play), Storylines (upsets, records, milestones, trades, firings and the playoffs as they happen), Clubs (any club's season), Recaps, and Real vs. ours, which sets each season beside the real NFL's champions, records and playoff fields. Press Watch to let the league play on live, fast, a day or a week at a time, jump straight to opening day, the playoffs, the Super Bowl or the draft, and choose whether auto-play stops for big moments." },
   { title: "Full camps in every historical start", text: "A historical start now opens training camp with every club at the limit of its day: 80 players before 2011 and 90 since, instead of the 53 on the Week 1 lists. Clubs fill out with that summer's real street free agents on minimum deals, then made-up undrafted rookies, so the cut to 53 is a real cut again and the practice squad and the street have bodies for the season." },
   { title: "Players used like the real league", text: "Practice squad players called up for a game now dress and play, and every special teams unit reaches the bottom of the game-day roster, so about 46 players a side see the field each week and a club uses about 70 players over a season, eight or nine of them for a game or two, as real clubs did in 2023 and 2024." },
   { title: "A real trade deadline", text: "CPU clubs now budget for the whole season: the practice squad, the last spots on the 53 and the players signed when starters go on injured reserve all count once the season starts, so clubs keep room back in the spring and restructure at the cutdown. Before, most clubs ran over the cap all season and nobody could take on a player in October. Contenders now pay for the playoff run, settle for a smaller edge at the deadline and send a backup's salary back when the money doesn't fit, so the last weeks before the deadline bring a run of deals. A club that only just got under the cap on the new league year no longer signs a camp body that puts it back over." },
@@ -34,7 +35,8 @@ export const WHATS_NEW: { title: string; text: string }[] = [
 /** Where the real league comes from. Each line names the source and what the game takes from it. */
 export const SOURCES: { name: string; what: string }[] = [
   { name: "nflverse", what: "Open NFL data: 2026 rosters, player bios and draft history, contracts (gathered from OverTheCap), the schedule, combine testing, weekly player stats since 1999 and snap counts. Historical starts from 1990 to 2025 come from the same files (season rosters before 2002; before about 1992 many players there have no id, so the game gives them one from name and birth date); contracts the archive lacks before about 2011 are estimated by the game." },
-  { name: "FiveThirtyEight", what: "Game dates and results before 1999 (the NFL Elo game file): the 1990-1998 schedules and the early starts' waiver orders." },
+  { name: "FiveThirtyEight", what: "Game dates and results before 1999 (the NFL Elo game file): the 1990-1998 schedules, the early starts' waiver orders and spectator mode's real seasons before 1999." },
+  { name: "nflverse schedules", what: "Every real result since 1999, for spectator mode's comparison of each season with real history (records, playoff fields and champions, 1980-2025)." },
   { name: "Pro Football Reference", what: "Season passing, rushing and receiving totals from 1987 to 1998, from the yearly tables kept in the open fantasydatapros/data repository on GitHub." },
   { name: "OverTheCap", what: "Contract details, and each club's 2026 cap space, dead money and adjusted cap (a snapshot from October 27, 2026)." },
   { name: "Pro Football Reference", what: "Career totals, Pro Bowls, first-team All-Pros and Hall of Fame status for every drafted player since 1980, by way of nflverse's draft table." },

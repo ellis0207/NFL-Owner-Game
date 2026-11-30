@@ -16,6 +16,7 @@ import "./ui/styles/rooms/draft.css";
 import "./ui/styles/rooms/office.css";
 import "./ui/styles/rooms/league.css";
 import "./ui/styles/rooms/game.css";
+import "./ui/styles/rooms/booth.css";
 import "./ui/styles/field.css";
 import "./ui/styles/tips.css";
 import "./ui/styles/app.css";

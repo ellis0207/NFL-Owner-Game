@@ -9,13 +9,14 @@ import { TEAM_COLORS } from "../engine/teamColors";
 import { STADIUM_BY_TEAM, STRUCTURE_LABEL } from "../engine/stadiums";
 import type { GameState, Settings } from "../engine/types";
 import { BACKGROUNDS, DEFAULT_SETUP, GOAL_KEYS, GOALS, SCENARIOS, SPENDING, STYLES, WEALTH, DEFAULT_CUSTOM, type CustomStart, type OwnerSetup, type Scenario } from "../engine/ownership";
-import { switchEra } from "./App";
+import { switchEra, WATCH_KEY } from "./App";
 import { DIFFICULTY, DIFFICULTY_KEYS, type Difficulty } from "../engine/difficulty";
 import { money, onColor } from "./format";
 import { TeamBadge } from "./gfx";
 import { FileButton } from "./kit";
 import { classLabel, REAL_YEARS } from "../engine/realclasses";
 import { chooseDraftClass } from "../engine/classpick";
+import type { StopOn } from "../engine/spectator";
 
 /** The seasons a game can start in: the 2026 default and every season with a data pack (1980 on). */
 const ERAS = [2026, ...Array.from({ length: LAST_PACK - FIRST_PACK + 1 }, (_, i) => LAST_PACK - i)];
@@ -47,8 +48,12 @@ function withLeague(state: GameState, pack: ReturnType<typeof checkPack>["pack"]
   return state;
 }
 
-export function NewGame({ onStart, onBack }: { onStart: (s: GameState) => void; onBack: () => void }) {
+export function NewGame({ onStart, onBack, spectate = false }: { onStart: (s: GameState) => void; onBack: () => void; spectate?: boolean }) {
+  const [watch, setWatch] = useState(spectate);
   const [team, setTeam] = useState("DET");
+  // Spectator mode: the club to follow, or none.
+  const [follow, setFollow] = useState<string | null>(null);
+  const [stopOn, setStopOn] = useState<StopOn>("big");
   const [owner, setOwner] = useState("");
   const [capRules, setCapRules] = useState<Settings["capRules"]>("real");
   const [finances, setFinances] = useState<NonNullable<Settings["finances"]>>("real");
@@ -76,15 +81,21 @@ export function NewGame({ onStart, onBack }: { onStart: (s: GameState) => void; 
 
   const step = (n: number, text: string) => <h2 className="fd-step"><span className="fd-step-num">{n}</span>{text}</h2>;
 
-  return (
-    <div className="title-page">
-      <div className="title-card">
-        <div className="btn-row"><button className="btn small" onClick={onBack}>Back</button></div>
-        <h1>Pick your franchise</h1>
+  const modeSwitch = (
+    <div className="bt-speeds" role="group" aria-label="How you play">
+      <button aria-pressed={!watch} onClick={() => setWatch(false)}>Own a club</button>
+      <button aria-pressed={watch} onClick={() => setWatch(true)}>Watch the league</button>
+    </div>
+  );
+
+  const when = (
         <div className="panel stack tight">
-          {step(1, "When you start")}
+          {step(1, watch ? "Where history starts" : "When you start")}
           <label className="field"><span className="label">Starting season</span>
-            <select value={BASE_SEASON} onChange={(e) => void switchEra(Number(e.target.value), undefined, true)}>
+            <select value={BASE_SEASON} onChange={(e) => {
+              try { if (watch) sessionStorage.setItem(WATCH_KEY, "1"); } catch { /* storage blocked */ }
+              void switchEra(Number(e.target.value), undefined, true);
+            }}>
               {ERA_GROUPS.map((g) => {
                 const years = ERAS.filter((y) => y >= g.from && y <= g.to);
                 return years.length ? (
@@ -127,24 +138,77 @@ export function NewGame({ onStart, onBack }: { onStart: (s: GameState) => void; 
           {league && <span className={league.pack ? "muted" : "bad"}>{league.note}</span>}
           <span className="muted">Rename and repaint the clubs: city, name and colors. <button className="btn small" onClick={() => download("league-pack.json", packTemplate())}>Download a template</button></span>
         </div>
-        {step(2, "Pick your club")}
+  );
+
+  const picks = (selected: string | null, pick: (t: string) => void) => (
         <div className="fd-picks">
           {(["AFC", "NFC"] as const).flatMap((conf) =>
             (["East", "North", "Central", "South", "West"] as const).filter((div) => TEAMS.some((t) => t.conference === conf && t.division === div)).map((div) => (
               <div key={conf + div} className="division">
                 <h3>{conf} {div}</h3>
-                {TEAMS.filter((t) => t.conference === conf && t.division === div).map((t) => {
-                  return (
-                    <button key={t.id} className="fd-pick" aria-pressed={team === t.id} onClick={() => setTeam(t.id)}>
-                      <TeamBadge team={t.id} size={30} noTip />
-                      <span>{t.city} {t.name}</span>
-                    </button>
-                  );
-                })}
+                {TEAMS.filter((t) => t.conference === conf && t.division === div).map((t) => (
+                  <button key={t.id} className="fd-pick" aria-pressed={selected === t.id} onClick={() => pick(t.id)}>
+                    <TeamBadge team={t.id} size={30} noTip />
+                    <span>{t.city} {t.name}</span>
+                  </button>
+                ))}
               </div>
             )),
           )}
         </div>
+  );
+
+  if (watch) {
+    const seen = follow ? TEAMS.find((t) => t.id === follow) : undefined;
+    return (
+      <div className="title-page">
+        <div className="title-card">
+          <div className="btn-row"><button className="btn small" onClick={onBack}>Back</button>{modeSwitch}</div>
+          <h1>Watch the league</h1>
+          <p className="muted">Spectator mode: you own no club. Every club is run by its own owner, front office and coaches, and the league plays on by itself while you watch: any game live, the stories as they break, each season's recap, and {BASE_SEASON < 2026 ? `how this league's history drifts from the real one after ${BASE_SEASON}` : "the seasons after today, the league's future"}.</p>
+          {when}
+          {step(2, "A club to follow (optional)")}
+          <span className="muted">Pick a club to keep an eye on: its colors dress the pages and the Clubs page opens on it. It's run by its own people like every other club.</span>
+          <div className="btn-row"><button className="fd-pick" aria-pressed={!follow} onClick={() => setFollow(null)}><span>No favorite: the whole league</span></button></div>
+          {picks(follow, (t) => setFollow(follow === t ? null : t))}
+          <div className="panel stack">
+            {step(3, "How you watch")}
+            <label className="field"><span className="label">When auto-play stops</span>
+              <select value={stopOn} onChange={(e) => setStopOn(e.target.value as StopOn)}>
+                <option value="big">For big moments: championships, records, blockbuster trades, the No. 1 pick</option>
+                <option value="stories">For every notable story: upsets, playoff results, coaching changes, trades</option>
+                <option value="never">Never: the league plays on until you pause</option>
+              </select>
+            </label>
+            <label className="toggle">
+              <input id="cap-rules" type="checkbox" checked={capRules === "real"} onChange={(e) => setCapRules(e.target.checked ? "real" : "off")} />
+              <span><strong>Real salary cap rules</strong><br /><span className="muted">Off: clubs spend without a cap, and the rich ones stack their rosters.</span></span>
+            </label>
+            <button className="fd-start" style={seen ? { background: TEAM_COLORS[seen.id][0], color: onColor(TEAM_COLORS[seen.id][0]) } : undefined} onClick={() => {
+              const seed = Date.now() % 2 ** 31;
+              // The engine keeps one club in view; without a favorite the seed picks it.
+              const club = follow ?? TEAMS[seed % TEAMS.length].id;
+              const s = withLeague(newGame(club, "Spectator", { capRules, scouting: "real", difficulty: "standard", ...(BASE_SEASON !== 2026 && altHistory ? { altHistory } : {}) }, seed, { ...DEFAULT_SETUP, entry: "spectator", follow: !!follow }), league?.pack);
+              s.spectator!.stopOn = stopOn;
+              chooseDraftClass(s, draftSrc);
+              onStart(s);
+            }}>
+              Start watching{BASE_SEASON < 2026 ? ` from ${BASE_SEASON}` : ""}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="title-page">
+      <div className="title-card">
+        <div className="btn-row"><button className="btn small" onClick={onBack}>Back</button>{modeSwitch}</div>
+        <h1>Pick your franchise</h1>
+        {when}
+        {step(2, "Pick your club")}
+        {picks(team, setTeam)}
         <div className="split">
           <div className="panel stack">
             {step(3, "Who you are")}

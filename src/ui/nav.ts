@@ -11,15 +11,44 @@ export const NAV = [
   { id: "game", label: "Game", pages: ["Settings", "Guide", "Achievements", "Save", "About"] },
 ] as const;
 
-export type Screen = (typeof NAV)[number]["pages"][number];
-export type NavGroup = (typeof NAV)[number];
+/**
+ * Spectator mode's sidebar: no club of the player's own, so the pages are about
+ * watching the league. Owner pages a spectator can still look at (Standings,
+ * Stats, Draft, College, Media, Owners, History) come along read-only.
+ */
+export const SPECTATOR_NAV = [
+  { id: "watch", label: "Broadcast", pages: ["Live", "Games", "Storylines", "Media"] },
+  { id: "around", label: "Around the league", pages: ["Standings", "Stats", "Clubs", "Draft", "College", "Owners"] },
+  { id: "story", label: "History in the making", pages: ["Recaps", "Real vs. ours", "History"] },
+  { id: "game", label: "Game", pages: ["Settings", "Guide", "Save", "About"] },
+] as const;
+
+export type Screen = (typeof NAV)[number]["pages"][number] | (typeof SPECTATOR_NAV)[number]["pages"][number];
+export type NavGroup = { id: string; label: string; pages: readonly Screen[] };
 
 export const SCREENS: readonly Screen[] = NAV.flatMap((g) => g.pages as readonly Screen[]);
+export const SPECTATOR_SCREENS: readonly Screen[] = SPECTATOR_NAV.flatMap((g) => g.pages as readonly Screen[]);
+
+// Which sidebar the open game uses; the shell sets it before each render.
+let spectating = false;
+export function setSpectating(on: boolean): void {
+  spectating = on;
+}
+
+/** The sidebar groups of the open game. */
+export function activeNav(): readonly NavGroup[] {
+  return (spectating ? SPECTATOR_NAV : NAV) as readonly NavGroup[];
+}
+
+export function activeScreens(): readonly Screen[] {
+  return spectating ? SPECTATOR_SCREENS : SCREENS;
+}
 
 /** What a page is called in the sidebar when its short name needs help. */
 export const PAGE_LABEL: Partial<Record<Screen, string>> = {
   Football: "Overview",
   League: "Scoreboard",
+  Live: "Live",
 };
 
 /** A line on what each page holds, for page search and the page header. */
@@ -61,10 +90,16 @@ export const PAGE_HINT: Record<Screen, string> = {
   Achievements: "Milestones earned in this save",
   About: "Version, what's new, credits and data sources",
   Save: "Save, load and quit",
+  Live: "What's on now around the league, the latest stories and the auto-play controls",
+  Games: "Every game of the season: watch any of them live or play by play, or read the box score",
+  Storylines: "Alerts for upsets, records, milestones, trades, coaching changes and the playoffs",
+  Clubs: "Any club's season: record, results, staff, owner and leading players",
+  Recaps: "Each finished season in one page: champion, awards, leaders and surprises",
+  "Real vs. ours": "This league's seasons beside the real NFL's: champions, records and playoff fields",
 };
 
 export function groupOf(s: Screen): NavGroup {
-  return NAV.find((g) => (g.pages as readonly Screen[]).includes(s))!;
+  return activeNav().find((g) => g.pages.includes(s)) ?? (NAV as readonly NavGroup[]).find((g) => g.pages.includes(s)) ?? (SPECTATOR_NAV as readonly NavGroup[]).find((g) => g.pages.includes(s))!;
 }
 
 export function pageLabel(s: Screen): string {
@@ -74,9 +109,12 @@ export function pageLabel(s: Screen): string {
 // ---- Rooms: each sidebar group has a look of its own ----
 
 /** The room a sidebar group is drawn as: its palette, type and header picture (styles/rooms/*.css, assets/art). */
-export type Room = "desk" | "team" | "building" | "draft" | "office" | "league" | "game";
+export type Room = "desk" | "team" | "building" | "draft" | "office" | "league" | "game" | "booth";
 
-export const ROOM: Record<NavGroup["id"], Room> = {
+export const ROOM: Record<string, Room> = {
+  watch: "booth",
+  around: "league",
+  story: "league",
   home: "desk",
   team: "team",
   moves: "building",
@@ -95,6 +133,7 @@ export const ROOM_PLACE: Record<Room, string> = {
   office: "The boardroom",
   league: "Around the league",
   game: "The manual",
+  booth: "The broadcast booth",
 };
 
 export function roomOf(s: Screen): Room {
@@ -106,6 +145,13 @@ export const PAGE_ART: Partial<Record<Screen, string>> = {
   Media: "press",
   History: "archive",
   Owners: "chamber",
+  // The broadcast booth looks out over the stadium on the title screen.
+  Live: "title",
+  Games: "league",
+  Storylines: "press",
+  Clubs: "chamber",
+  Recaps: "archive",
+  "Real vs. ours": "archive",
 };
 
 /** A page's title in its header, where it says more than the sidebar name. */
@@ -120,4 +166,7 @@ export const PAGE_TITLE: Partial<Record<Screen, string>> = {
   League: "League scoreboard",
   Guide: "Owner's guide",
   About: "About the game",
+  Live: "Live around the league",
+  Games: "Every game",
+  "Real vs. ours": "This league against real history",
 };

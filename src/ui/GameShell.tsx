@@ -70,7 +70,16 @@ import { decisionQueue } from "../engine/queue";
 import { tip } from "./tip";
 import { inControl, tenure } from "../engine/takeover";
 import { GameOver } from "./screens/OwnershipSuccession";
-import { NAV, ROOM, SCREENS, groupOf, pageLabel, roomOf, type Screen } from "./nav";
+import { ROOM, SCREENS, activeNav, activeScreens, groupOf, pageLabel, roomOf, setSpectating, type Screen } from "./nav";
+import { alertsSince, isSpectator, stopLevel, watchStep, gamesOnToday } from "../engine/spectator";
+import { DAY } from "../engine/clock";
+import { advanceTo } from "../engine/season";
+import { SpectatorRecap, WatchBar, type Speed } from "./Spectate";
+import { SpectatorLive } from "./screens/SpectatorLive";
+import { SpectatorGames } from "./screens/SpectatorGames";
+import { SpectatorStories } from "./screens/SpectatorStories";
+import { SpectatorClubs } from "./screens/SpectatorClubs";
+import { SpectatorReal, SpectatorRecaps } from "./screens/SpectatorRecaps";
 import { Masthead, RoomIcon } from "./Masthead";
 import { TutorialCoach } from "./TutorialCoach";
 import { DRAFT_YEAR } from "../engine/draft";
@@ -79,6 +88,9 @@ export type { Screen } from "./nav";
 
 /** Pages a buyer or minority partner can still act on: their own money, deals and the game itself. */
 const FREE_PAGES: Screen[] = ["Today", "Calendar", "Inbox", "Owner", "Ownership", "Guide", "Settings", "Save", "History", "League", "Standings", "Schedule", "Stats"];
+
+/** A spectator's own pages, and the shared ones with nothing on them to act on. The rest are read-only. */
+const WATCH_PAGES: Screen[] = ["Live", "Games", "Storylines", "Clubs", "Recaps", "Real vs. ours", "Settings", "Save", "Guide", "About", "History", "Standings", "Stats"];
 
 /** Stop action buttons and form changes on a read-only page; tabs and links still work. */
 function blockAction(e: { target: EventTarget; stopPropagation: () => void; preventDefault: () => void }): void {
@@ -115,12 +127,14 @@ interface Props {
   onQuit: () => void;
 }
 
-export function GameShell({ game, changed, onLoad, onQuit }: Props) {
+export function GameShell({ game, tick, changed, onLoad, onQuit }: Props) {
   setInfoLevel(game.settings.info);
-  const [screen, setScreen] = useState<Screen>("Today");
+  const watching = isSpectator(game);
+  setSpectating(watching);
+  const [screen, setScreen] = useState<Screen>(watching ? "Live" : "Today");
   const [menuOpen, setMenuOpen] = useState(false);
   const [closed, setClosed] = useState<string[]>(() => readPrefs().navClosed);
-  const [pinned, setPinned] = useState<Screen[]>(() => readPrefs().pinned.filter((p): p is Screen => (SCREENS as readonly string[]).includes(p)));
+  const [pinned, setPinned] = useState<Screen[]>(() => readPrefs().pinned.filter((p): p is Screen => (SCREENS as readonly string[]).includes(p) || p === "Live"));
   const togglePin = (s: Screen) => {
     const next = pinned.includes(s) ? pinned.filter((p) => p !== s) : [...pinned, s];
     setPinned(next);
@@ -182,7 +196,7 @@ export function GameShell({ game, changed, onLoad, onQuit }: Props) {
   const waiting = draftWaiting(game);
   // Counts beside page names: things that are waiting on the owner.
   const badges: Partial<Record<Screen, number | string>> = {};
-  const queued = decisionQueue(game).length;
+  const queued = watching ? 0 : decisionQueue(game).length;
   if (queued) badges.Today = queued;
   if (urgentMail || unread) badges.Inbox = urgentMail || unread;
   const quiet: Partial<Record<Screen, boolean>> = { Inbox: !urgentMail };
@@ -194,7 +208,9 @@ export function GameShell({ game, changed, onLoad, onQuit }: Props) {
   const attention = urgentMail + pressAsks + tradeOffers + bookings + memos + (badges.Draft ? 1 : 0);
   const group = groupOf(screen);
   // A buyer or minority partner can look at every page but act only on their own.
-  const locked = !inControl(game) && !FREE_PAGES.includes(screen);
+  const locked = watching ? !WATCH_PAGES.includes(screen) : !inControl(game) && !FREE_PAGES.includes(screen);
+  // A save from the other mode opened: start on that mode's front page.
+  useEffect(() => { if (!activeScreens().includes(screen)) go(watching ? "Live" : "Today"); }, [watching]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [failure, setFailure] = useState<ActionFailure | null>(null);
   const running = useRef(false);
@@ -247,13 +263,14 @@ export function GameShell({ game, changed, onLoad, onQuit }: Props) {
   // The page is covered while it runs, so nothing changes the game the sim is playing.
   const [sim, setSim] = useState<{ kind: SimKind; date: string; days: number; stop: () => void; stopping: boolean } | null>(null);
   useEffect(() => { const t = window.setTimeout(warmSimWorker, 1500); return () => window.clearTimeout(t); }, []);
-  function longStep(kind: SimKind) {
+  function longStep(kind: SimKind, after?: (s: GameState, cancelled: boolean) => void) {
     if (running.current) return;
     running.current = true;
     setBusy(true);
     const run = runSim(game, kind, (p) => setSim((x) => (x ? { ...x, date: p.date, days: p.days } : x)));
     setSim({ kind, date: game.date, days: 0, stop: () => { run.cancel(); setSim((x) => (x ? { ...x, stopping: true } : x)); }, stopping: false });
     run.done.then((r) => {
+      after?.(r.state, r.cancelled);
       if (r.state !== game) onLoad(r.state);
     }).catch((e) => {
       console.error(e);
@@ -269,18 +286,52 @@ export function GameShell({ game, changed, onLoad, onQuit }: Props) {
 
   const feedback = useFeedback(game);
 
+  // Spectator auto-play: a beat at a time until paused, or until an alert at the spectator's stop level.
+  const [speed, setSpeed] = useState<Speed>("live");
+  const [playing, setPlaying] = useState(false);
+  useEffect(() => { if (!watching) setPlaying(false); }, [watching]);
+  useEffect(() => {
+    if (!watching || !playing || busy || sim || over) return;
+    // Quiet days go by quickly even at the live speeds.
+    const delay = speed === "weeks" ? 60 : speed === "days" ? 450 : !gamesOnToday(game) ? 250 : speed === "live" ? 900 : 550;
+    const t = window.setTimeout(() => {
+      const since = game.spectator?.alerts[0]?.id;
+      const level = stopLevel(game);
+      if (speed === "weeks") {
+        longStep(`to:${addDays(game.date, 7)}`, (s, cancelled) => { if (cancelled || alertsSince(s, since, level).length) setPlaying(false); });
+        return;
+      }
+      step((s) => {
+        if (speed === "days") advanceTo(s, DAY);
+        else watchStep(s, speed === "live" ? 6 : 20);
+        if (alertsSince(s, since, level).length) setPlaying(false);
+      });
+    }, delay);
+    return () => window.clearTimeout(t);
+  }, [watching, playing, speed, busy, sim, over, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Opening a game to watch pauses the league, so the game's own clock is the one moving.
+  useEffect(() => { if (box || feedback.recap) setPlaying(false); }, [box, feedback.recap]);
+  const runTo = (date: string) => longStep(`to:${date}`);
+
   return (
     <UiContext.Provider value={ui}>
     <Toasts toasts={feedback.toasts} dismiss={feedback.dismiss} go={go} />
-    {feedback.recap && !sim && <SeasonRecap game={game} onClose={feedback.closeRecap} go={go} />}
+    {feedback.recap && !sim && (watching ? <SpectatorRecap game={game} onClose={feedback.closeRecap} go={go} /> : <SeasonRecap game={game} onClose={feedback.closeRecap} go={go} />)}
     {sim && <SimOverlay kind={sim.kind} date={sim.date} days={sim.days} stopping={sim.stopping} onStop={sim.stop} />}
     <div className="shell">
       <aside className={`side${menuOpen ? " open" : ""}`}>
         <div className="side-team">
-          <div>
-            <div className="team-city" {...tip("team", game.userTeam)}>{team.city}</div>
-            <div className="team-name">{team.name}</div>
-          </div>
+          {watching ? (
+            <div>
+              <div className="team-city">Spectator mode</div>
+              <div className="team-name">{game.spectator?.follow ? `Following the ${team.name}` : "The whole league"}</div>
+            </div>
+          ) : (
+            <div>
+              <div className="team-city" {...tip("team", game.userTeam)}>{team.city}</div>
+              <div className="team-name">{team.name}</div>
+            </div>
+          )}
           <button className="menu-toggle" aria-expanded={menuOpen} aria-controls="main-nav" onClick={() => setMenuOpen((o) => !o)}>
             {menuOpen ? "Close" : "Menu"}{!menuOpen && attention > 0 && <span className="badge">{attention}</span>}
           </button>
@@ -299,7 +350,7 @@ export function GameShell({ game, changed, onLoad, onQuit }: Props) {
                 ))}
               </div>
             )}
-            {NAV.map((g) => {
+            {activeNav().map((g) => {
               const shut = closed.includes(g.id) && !(g.pages as readonly Screen[]).includes(screen);
               const waiting = (g.pages as readonly Screen[]).reduce((n, p) => n + (quiet[p] ? 0 : typeof badges[p] === "number" ? (badges[p] as number) : badges[p] ? 1 : 0), 0);
               return (
@@ -318,7 +369,7 @@ export function GameShell({ game, changed, onLoad, onQuit }: Props) {
               );
             })}
           </nav>
-          <div className="owner">Owner: {game.ownerName}</div>
+          <div className="owner">{watching ? `Watching since ${game.spectator?.from ?? ""}: every club runs itself` : `Owner: ${game.ownerName}`}</div>
         </div>
       </aside>
       <div className="main" data-room={roomOf(screen)}>
@@ -328,6 +379,9 @@ export function GameShell({ game, changed, onLoad, onQuit }: Props) {
             <span className="day">{longDate(game.date).replace(/, \d{4}$/, "")} · {clockLabel(nowMinute(game))}</span>
             <span className="phase">{phaseLabel(game)}</span>
           </div>
+          {watching ? (
+            <WatchBar game={game} speed={speed} setSpeed={setSpeed} playing={playing} setPlaying={setPlaying} busy={busy} run={runTo} changed={changed} />
+          ) : (<>
           <div className="figures">
             <div className="figure" {...tip("team", game.userTeam)}><span className="label">{last ? `${last.season} record` : isSeasonOver(game) ? `${RULES.season} record` : "Record"}</span><strong>{rec.w}-{rec.l}{rec.t ? `-${rec.t}` : ""}</strong></div>
             <div className="figure"><span className="label">Roster</span><strong>{counts.roster}{counts.ps ? ` + ${counts.ps} PS` : ""}{counts.ir ? ` · ${counts.ir} IR` : ""}</strong></div>
@@ -338,8 +392,16 @@ export function GameShell({ game, changed, onLoad, onQuit }: Props) {
               </strong>
             </div>
           </div>
+          </>)}
           <SaveIndicator game={game} />
           <SoundSwitch />
+          {watching ? (
+            <div className="btn-row">
+              <span className="label sim-label">Step</span>
+              <button className="btn" disabled={busy || over || playing} onClick={() => step((s) => advanceHours(s, 1))} title="Moves the clock an hour: games kick off and play out in order.">1 hour</button>
+              <button className="btn" disabled={busy || over || playing} onClick={() => step((s) => advanceHours(s, 24))} title="To this time tomorrow.">1 day</button>
+            </div>
+          ) : (
           <div className="btn-row">
             <span className="label sim-label">Sim</span>
             {([1, 4, 8] as const).map((h) => (
@@ -358,6 +420,7 @@ export function GameShell({ game, changed, onLoad, onQuit }: Props) {
                 title={waiting ? "The draft is on: run it from the draft room, or sim past midnight to let the GM finish today's rounds." : "No games until camp: moves to the next key date on the calendar."}>Next game</button>
               : <button className="btn" disabled={busy || over} onClick={() => longStep("nextGame")} title="To our next kickoff, so you can watch it live.">Next game</button>}
           </div>
+          )}
         </header>
         <main className="content">
           <Masthead key={screen} screen={screen} pinned={pinned.includes(screen)} onPin={() => togglePin(screen)} title={screen === "Draft" ? `The ${DRAFT_YEAR} NFL Draft` : screen === "Schedule" ? `${team.name} ${RULES.season} schedule` : undefined} />
@@ -373,7 +436,8 @@ export function GameShell({ game, changed, onLoad, onQuit }: Props) {
           )}
           {failure && <FailurePanel failure={failure} game={game} onLoad={onLoad} onClose={() => { setFailure(null); changed(); }} />}
           {over && screen === "Today" && <GameOver game={game} />}
-          {locked && <p className="notice">You don't control this club: {tenure(game).role === "buyer" ? `you're a buyer watching it while ${tenure(game).controller} sells` : `${tenure(game).controller} runs it and you hold ${Math.round((tenure(game).stake ?? 0) * 100)}%`}. Its staff make the calls; this page is read-only. Deals are on the Ownership page.</p>}
+          {locked && watching && <p className="notice">You're watching: every club's people make the calls, so this page is read-only.</p>}
+          {locked && !watching && <p className="notice">You don't control this club: {tenure(game).role === "buyer" ? `you're a buyer watching it while ${tenure(game).controller} sells` : `${tenure(game).controller} runs it and you hold ${Math.round((tenure(game).stake ?? 0) * 100)}%`}. Its staff make the calls; this page is read-only. Deals are on the Ownership page.</p>}
           <PageBoundary key={`${screen}:${visit}`} onHome={() => go("Today")}>
           <div className={locked ? "page-body readonly" : "page-body"} onClickCapture={locked ? blockAction : undefined} onChangeCapture={locked ? blockAction : undefined}>
           {screen === "Today" && <TodayScreen game={game} go={go} changed={changed} busy={busy} play={(id, gameId) => step((s) => {
@@ -382,6 +446,12 @@ export function GameShell({ game, changed, onLoad, onQuit }: Props) {
             if (gameId && s.pbp?.[gameId] && readPrefs().followGames) openBox(gameId, true);
           })} />}
           {screen === "Calendar" && <CalendarScreen game={game} />}
+          {screen === "Live" && <SpectatorLive game={game} go={go} run={runTo} />}
+          {screen === "Games" && <SpectatorGames game={game} />}
+          {screen === "Storylines" && <SpectatorStories game={game} />}
+          {screen === "Clubs" && <SpectatorClubs game={game} />}
+          {screen === "Recaps" && <SpectatorRecaps game={game} />}
+          {screen === "Real vs. ours" && <SpectatorReal game={game} />}
           {screen === "College" && <CollegeScreen game={game} />}
           {screen === "Scouting" && <ScoutingScreen game={game} changed={changed} />}
           {screen === "Draft" && <DraftScreen game={game} changed={changed} />}

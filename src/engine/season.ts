@@ -111,6 +111,7 @@ import { franchiseDaily } from "./franchisemarket";
 import { eraStartControl, erasDaily } from "./eraevents";
 import { PACK } from "./pack";
 import { startAsBuyer, startAsMinority, takeoverDaily } from "./takeover";
+import { alertsSince, spectatorDaily, startAsSpectator, stopLevel } from "./spectator";
 import { ensureSuccession, isOver, startAsHeir, successionDaily } from "./succession";
 import { rivalsDaily } from "./rivals";
 import { peopleDaily } from "./people";
@@ -228,7 +229,8 @@ export function newGame(userTeam: string, ownerName: string, settings: Settings,
     "Scouting page: a region, a conference, a school, positions, a college system, or specific players. Narrow assignments get you " +
     "the full picture on a few players; broad ones get a little on a lot of them. Every trip comes out of our scouting budget, and " +
     "campuses far from here cost more to reach. I'll file a report every Sunday.");
-  if (profile.entry === "buyer") startAsBuyer(state);
+  if (profile.entry === "spectator") startAsSpectator(state, profile.follow !== false);
+  else if (profile.entry === "buyer") startAsBuyer(state);
   else if (profile.entry === "minority") startAsMinority(state, 0.1);
   else if (profile.entry === "heir") startAsHeir(state);
   else ensureSuccession(state);
@@ -777,6 +779,7 @@ function endDay(state: GameState): void {
   reviewDaily(state);
   pressDaily(state);
   achievementsDaily(state);
+  spectatorDaily(state);
 
   state.date = addDays(date, 1);
   state.clock = 0;
@@ -960,7 +963,7 @@ export function draftWaiting(state: GameState): boolean {
 }
 
 /** The multi-day sims the owner can run. */
-export type SimKind = "nextEvent" | "nextGame" | "week";
+export type SimKind = "nextEvent" | "nextGame" | "week" | `to:${string}`;
 
 /**
  * One multi-day sim played a day at a time: each step plays a day and yields
@@ -969,6 +972,10 @@ export type SimKind = "nextEvent" | "nextGame" | "week";
  * below drain it.
  */
 export function* simDays(state: GameState, kind: SimKind): Generator<string, void> {
+  if (kind.startsWith("to:")) {
+    yield* watchTo(state, kind.slice(3));
+    return;
+  }
   if (kind === "nextEvent") {
     // In the offseason: advance to the next key date, at most a week.
     if (draftWaiting(state)) return;
@@ -1013,6 +1020,27 @@ export function* simDays(state: GameState, kind: SimKind): Generator<string, voi
     advanceHours(state, 24);
     yield state.date;
     if (shouldPause(state, seen)) return;
+  }
+}
+
+/**
+ * A spectator's run to a date: a day at a time until that morning, stopping
+ * early for an alert at the spectator's stop level. On a game day it runs on
+ * to the first kickoff, so the day's games can be watched live.
+ */
+function* watchTo(state: GameState, target: string): Generator<string, void> {
+  const level = stopLevel(state);
+  const since = state.spectator?.alerts[0]?.id;
+  for (let i = 0; i < 400 && state.date < target && !isGameOver(state); i++) {
+    advanceDay(state);
+    yield state.date;
+    if (alertsSince(state, since, level).length) return;
+  }
+  if (state.date !== target) return;
+  const first = (GAMES_BY_DATE[target] ?? []).map((g) => minuteOf(g.timeET)).sort((a, b) => a - b)[0];
+  if (first !== undefined && nowMinute(state) < first) {
+    advanceTo(state, first);
+    yield state.date;
   }
 }
 

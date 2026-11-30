@@ -90,7 +90,9 @@ export interface OwnerSetup {
   scenario: Scenario;
   custom?: CustomStart;
   /** How the player comes in: as the controlling owner, a buyer of the club in view, or a minority partner. */
-  entry?: "owner" | "buyer" | "minority" | "heir";
+  entry?: "owner" | "buyer" | "minority" | "heir" | "spectator";
+  /** Spectator mode: false when the player follows no club (the club in view is picked for them). */
+  follow?: boolean;
 }
 
 export const DEFAULT_SETUP: OwnerSetup = {

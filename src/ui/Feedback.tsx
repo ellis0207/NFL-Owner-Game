@@ -27,6 +27,8 @@ interface Seen {
   date: string;
   results: number;
   earned: Set<string>;
+  /** A spectator's newest alert when last seen. */
+  alert?: string;
 }
 
 const ours = (g: GameState) => Object.entries(g.results).filter(([, r]) => r.home === g.userTeam || r.away === g.userTeam);
@@ -57,13 +59,26 @@ export function useFeedback(game: GameState) {
     const results = ours(game);
     const earned = new Set(Object.keys(game.achievements?.earned ?? {}));
     const last = seen.current;
-    seen.current = { key, date: game.date, results: results.length, earned };
+    const alerts = game.spectator?.alerts ?? [];
+    seen.current = { key, date: game.date, results: results.length, earned, alert: alerts[0]?.id };
     // The season's recap, once: on the day the Super Bowl is played, or the first time a save from after it opens.
     const tag = `${game.seed}:${RULES.season}`;
     if (!game.tutorial && superBowlPlayed(game) && !readPrefs().recaps.includes(tag)) setRecap(true);
     // A new game, another club or an earlier save loaded: start watching from here.
     if (!last || last.key !== key || game.date < last.date || game.tutorial) return;
     const add: Toast[] = [];
+    // A spectator hears about the league's notable stories, not one club's finals.
+    if (game.spectator) {
+      const fresh: typeof alerts = [];
+      for (const a of alerts) { if (a.id === last.alert) break; if (a.level >= 2) fresh.push(a); }
+      // Two at a time at most: a long run's backlog is on the Storylines page.
+      for (const a of fresh.sort((x, y) => y.level - x.level).slice(0, 2)) add.push({ id: next.current++, kind: "news", go: "Storylines", title: a.level === 3 ? "Big moment" : "Around the league", body: a.text });
+      if (add.length) {
+        setToasts((t) => [...t, ...add].slice(-3));
+        cue(fresh.some((a) => a.level === 3) ? "achievement" : "notify");
+      }
+      return;
+    }
     if (results.length > last.results) {
       // Several days at once can hold more than one game; the latest one is the news.
       const [id, r] = results.reduce((a, b) => (GAME_BY_ID[b[0]]?.date ?? "") > (GAME_BY_ID[a[0]]?.date ?? "") ? b : a);

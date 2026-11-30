@@ -10,6 +10,7 @@ import type { CareState } from "./playercare";
 import type { AnalystsState } from "./analysts";
 import type { TreasuryState } from "./treasury";
 import type { PeopleState } from "./people";
+import type { SpectatorState } from "./spectator";
 import type { StandingState } from "./standing";
 
 import type { BusinessState, CommunityState, DepartmentsState, DraftArchive, FacilitiesState, LeagueState, LeaseState, MerchState, ReviewState, SeasonRecord, StadiumLabState, TeamMediaState, VenueState } from "./types-business";
@@ -1116,6 +1117,8 @@ export interface GameState {
   credited?: string[];
   /** Seasons gone by: final standings, champions, drafts, and every player's stats. */
   history?: History;
+  /** Spectator mode: no club of the player's own, alerts for what happens around the league (spectator.ts). */
+  spectator?: SpectatorState;
   /** Pro Bowls, All-Pro teams, awards and the Hall of Fame (honors.ts). */
   honors?: HonorsState;
   /** League records, rivalries, anniversaries and yearly valuations (records.ts). */
