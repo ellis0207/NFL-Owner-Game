@@ -19,7 +19,7 @@ import { type Personnel, type RunType } from "./schemes";
 import { bigMoment, defensiveRead, poise, returnShape, selfScout, tendencyBucket } from "./simtactics";
 import type { BoxScore, GameResult, GameState, ScheduledGame } from "./types";
 import { SimPass } from "./simpass";
-import { QUARTER, clamp, gameDayActives, yardsText, type DefLineup, type Lineup, type Package, type PlayOutcome, type Side, type SimOutput, type Team } from "./simteam";
+import { BLOCK, KICK, QUARTER, RETURN, clamp, gameDayActives, yardsText, type DefLineup, type Lineup, type Package, type PlayOutcome, type Side, type SimOutput, type Team } from "./simteam";
 
 export type { SimOutput };
 export { gameDayActives };
@@ -247,7 +247,7 @@ class GameSim extends SimPass {
     const r = this.t[this.other(kicking)];
     const kicker = this.specialist(k, "K");
     this.snaps(k, [kicker, ...this.coverage(k)], "stSnaps");
-    this.snaps(r, this.coverage(r), "stSnaps");
+    this.snaps(r, this.unit(r, RETURN), "stSnaps");
     // Onside kick when trailing late.
     const trail = r.score - k.score;
     if (this.q >= 4 && this.clock < 150 && trail > 0 && trail <= 16 && !this.ot.active) {
@@ -313,7 +313,7 @@ class GameSim extends SimPass {
     const d = this.t[this.other(this.pos)];
     const punter = this.specialist(o, "P");
     this.snaps(o, [punter, this.specialist(o, "LS"), ...this.coverage(o)], "stSnaps");
-    this.snaps(d, this.coverage(d), "stSnaps");
+    this.snaps(d, this.unit(d, RETURN), "stSnaps");
     this.tick(7);
     if (this.rng() < 0.006) {
       // Blocked.
@@ -402,8 +402,8 @@ class GameSim extends SimPass {
     const d = this.t[this.other(this.pos)];
     const kicker = this.specialist(o, "K");
     const distance = 100 - this.ydl + 17;
-    this.snaps(o, [kicker, this.specialist(o, "LS"), this.specialist(o, "P"), ...this.coverage(o)], "stSnaps");
-    this.snaps(d, this.coverage(d), "stSnaps");
+    this.snaps(o, [kicker, this.specialist(o, "LS"), this.specialist(o, "P"), ...this.unit(o, KICK)], "stSnaps");
+    this.snaps(d, this.unit(d, BLOCK), "stSnaps");
     this.tick(5);
     this.add(o, kicker, "fga");
     if (distance >= 50) this.add(o, kicker, "fga50");
@@ -463,7 +463,7 @@ class GameSim extends SimPass {
     const twoBias = (LEAGUE_RULES.twoPointLine === 1 ? 0.1 : 0) + (LEAGUE_RULES.xpLine - 15) * 0.006;
     const goForTwo = LEAGUE_RULES.twoPoint !== false && (!this.ot.active || !this.ot.suddenDeath) && (chart || this.rng() < 0.03 + twoBias + (team.fx.gameManagement - 70) * 0.001);
     const kicker = this.specialist(team, "K");
-    this.snaps(team, [kicker, this.specialist(team, "LS"), ...this.coverage(team)], "stSnaps");
+    this.snaps(team, [kicker, this.specialist(team, "LS"), this.specialist(team, "P"), ...this.unit(team, KICK)], "stSnaps");
     const last = this.scoring[this.scoring.length - 1];
     if (goForTwo) {
       const lineup = this.offenseLineup(team, "11");

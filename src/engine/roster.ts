@@ -4,7 +4,7 @@
 // how good their evaluators are); the owner only sees the outcome.
 import { applyContingency } from "./coachroom";
 import { posOf } from "./clubhouse";
-import { accruedSeasons, addDeadMoney, adjustRollover, capHit, capSummary, invalidateRosters, releaseCost, teamPlayerIds, chargeYear, yearsExpIn } from "./cap";
+import { accruedSeasons, addDeadMoney, adjustRollover, capHit, capSummary, invalidateRosters, practiceSquadCapHit, releaseCost, teamPlayerIds, chargeYear, yearsExpIn } from "./cap";
 import { dealOf, leagueYear, writeMinimumDeal, writePracticeDeal } from "./contracts";
 import { addDays } from "./dates";
 import { payCash } from "./finance";
@@ -261,8 +261,11 @@ export function fillPracticeSquad(state: GameState, team: string, target = RULES
   const pool = freeAgents(state).filter((id) => !isHurt(state, id) && (HIDDEN_RATINGS[id]?.potential ?? 0) > 0)
     .map((id) => ({ id, v: psValue(state, team, id) }))
     .sort((a, b) => b.v - a.v);
+  // A CPU club only fills the squad it can pay for: practice players count against the cap all season.
+  const capped = state.settings.capRules === "real" && team !== state.userTeam;
   for (const { id } of pool) {
     if (practiceSquad(state, team).length >= target) break;
+    if (capped && capSummary(state, team, leagueYear(state.date), true).space < practiceSquadCapHit()) break;
     if (state.players[id].status !== "fa" || !psEligible(state, team, id)) continue;
     // Practice squad players sign for the weekly minimum: anyone asking for real money passes.
     if (freeAgentPrice(state, id) > minimumFor(id) * 1.2) continue;

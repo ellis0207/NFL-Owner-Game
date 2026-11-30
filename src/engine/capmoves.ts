@@ -9,7 +9,7 @@
 // thinks the open market would pay him, and agrees, names his own number, or
 // would rather be released. Nobody likes being asked.
 import { agentFor, changeMorale, changeTrust, morale, priorities } from "./agents";
-import { addDeadMoney, capHit, capSummary, releaseCost } from "./cap";
+import { addDeadMoney, capHit, capSummary, practiceSquadCapHit, releaseCost } from "./cap";
 import { dealOf, dealYear, isPostJune1, leagueYear, minimumSalary } from "./contracts";
 import { ageOn, weekday } from "./dates";
 import { money, news, send } from "./inbox";
@@ -229,9 +229,14 @@ export function capMovesDaily(state: GameState): void {
   if (state.settings.capRules === "real" && !isOffseason(state.date) && sweep) {
     // In season only a real overage forces cuts, and never below a full 53.
     const inSeason = state.date >= RULES.keyDates.regularSeasonStart;
+    // From the cutdown on, the practice squad and reserve count too: a club has to fit the whole season's roster.
+    // On the cutdown itself the practice squad is still to come, so its pay is kept back as well, with
+    // a little more for the players signed when starters go on injured reserve.
+    const full = state.date >= K.rosterCutdown;
+    const keep = full && !inSeason ? RULES.rosterLimits.practiceSquad * practiceSquadCapHit() + 3 * minimumSalary(1, leagueYear(state.date)) : 0;
     for (const t of TEAMS) {
-      if (t.id === state.userTeam || capSummary(state, t.id).space >= (inSeason ? -5_000_000 : 0)) continue;
-      comply(state, t.id, inSeason ? 53 : 60);
+      if (t.id === state.userTeam || capSummary(state, t.id, leagueYear(state.date), full).space - keep >= (inSeason ? -5_000_000 : 0)) continue;
+      comply(state, t.id, inSeason ? 53 : 60, full, keep);
     }
   }
   // Pay cut answers are good for the offseason they were asked in.

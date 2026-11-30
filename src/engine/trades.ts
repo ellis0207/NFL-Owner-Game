@@ -260,6 +260,9 @@ export function chartValue(overall: number): number {
   return 1;
 }
 
+/** Playoff games a club expects to play, in regular-season weeks of weight (they count double). */
+const PLAYOFF_WEEKS: Record<Direction, number> = { contend: 3, middle: 1, rebuild: 0 };
+
 /** How a team discounts the seasons ahead, and how much it wants picks. */
 const OUTLOOK: Record<Direction, { years: number[]; picks: number }> = {
   contend: { years: [1.3, 0.82, 0.68, 0.55, 0.45, 0.38], picks: 0.85 },
@@ -478,7 +481,11 @@ export function playerValue(state: GameState, eye: Eye, team: string, id: string
     const hit = dealCapHit(deal, real[k].year);
     // A player who arrives in camp or the season has a new playbook to learn: he gives less at first.
     const learn = k === 0 && camp && !holds ? (p.position === "QB" ? 0.6 : 0.8) : 1;
-    let value = k === 0 ? (s.star * role * holdout * learn - shift) * frac - hit * thisYearMoney : s.star * role - hit;
+    // In the season the rest of it isn't all that's left: a contender plays for January too, and
+    // those games count the most, so what a player adds down the stretch weighs more for a club
+    // headed to the playoffs. That is what drives the deadline.
+    const january = k === 0 && inSeason && playable > 0 ? 1 + PLAYOFF_WEEKS[direction(state, team)] / playable : 1;
+    let value = k === 0 ? (s.star * role * holdout * learn - shift) * frac * january - hit * thisYearMoney : s.star * role - hit;
     // A later year that costs more than he's worth is only as bad as cutting him: whoever holds
     // the deal can release him and owe just the guaranteed part.
     if (k > 0 || !camp) value = Math.max(value, -real[k].guaranteed);
@@ -1313,6 +1320,10 @@ function cpuTry(state: GameState, rng: () => number): TradeRecord | null {
   const star = sellerV >= 300;
   if (star && !trades(state).requests[target] && rng() > 0.18) return null;
   if (cornerstone(state, seller, target)) return null;
+  // In the season clubs settle for a smaller edge: the deadline is the last chance to fix a hole, and
+  // a depth player for a late pick is a call worth making.
+  const urgent = state.date > KEY.regularSeasonStart && state.date <= KEY.tradeDeadline;
+  const edge = (t: string, v: number) => margin(t, v) * (urgent ? 0.6 : 1);
   const buyers = cpu.filter((t) => t !== seller && (dirs[t] !== "rebuild" || sellerV < 60));
   const shuffled = buyers.map((t) => ({ t, k: rng() })).sort((a, b) => a.k - b.k).slice(0, 7).map((x) => x.t);
   let best: { deal: TradeDeal; edge: number } | null = null;
@@ -1320,13 +1331,17 @@ function cpuTry(state: GameState, rng: () => number): TradeRecord | null {
     const base: TradeDeal = { teams: [seller, buyer], send: [[{ kind: "player", id: target }], []] };
     if (!canTradePlayer(state, target, buyer).ok) continue;
     const buyerV = playerValue(state, "gm", buyer, target, { date: officialDate(state) }).points;
-    const needSeller = Math.max(sellerV, 3) + margin(seller, sellerV);
+    const needSeller = Math.max(sellerV, 3) + edge(seller, sellerV);
     if (buyerV < needSeller * 1.02) continue;
-    const deal = completeDeal(state, base, 0, needSeller, buyerV - margin(buyer, buyerV) * 0.5);
+    // A buyer without the room sends salary back: a backup on a real contract goes the other way.
+    const back = salaryBack(state, base);
+    if (back === null) continue;
+    if (back) base.send[1].push({ kind: "player", id: back.id });
+    const deal = completeDeal(state, base, 0, needSeller - (back?.toSeller ?? 0), buyerV - edge(buyer, buyerV) * 0.5 + (back?.toBuyer ?? 0));
     if (!deal) continue;
     const buyerBal = tradeBalance(state, "gm", deal, 1);
     const sellerBal = tradeBalance(state, "gm", deal, 0);
-    if (buyerBal.gain < margin(buyer, buyerBal.outValue) * 0.5 || sellerBal.gain < margin(seller, sellerBal.outValue) * 0.6) continue;
+    if (buyerBal.gain < edge(buyer, buyerBal.outValue) * 0.5 || sellerBal.gain < edge(seller, sellerBal.outValue) * 0.6) continue;
     // Front offices misjudge players, but a deal the whole league would laugh at doesn't get past an owner.
     if (!looksSane(state, deal)) continue;
     if (!best || buyerBal.gain > best.edge) best = { deal, edge: buyerBal.gain };
@@ -1338,6 +1353,41 @@ function cpuTry(state: GameState, rng: () => number): TradeRecord | null {
   }
   maybeAddCondition(state, best.deal, rng);
   return completeTrade(state, best.deal);
+}
+
+/**
+ * The buyer's cap problem in a deal, solved the way clubs do it at the deadline:
+ * a backup on a real contract goes back to the seller, enough to make the money
+ * fit. Undefined when the money already fits, null when no one on the roster works.
+ * `toSeller` is what the seller thinks of him, `toBuyer` what the buyer gives up.
+ */
+function salaryBack(state: GameState, deal: TradeDeal): { id: string; toSeller: number; toBuyer: number } | null | undefined {
+  if (state.settings.capRules !== "real") return undefined;
+  const short = -capAfter(state, deal, 1).space;
+  if (short <= 0) return undefined;
+  const [seller, buyer] = deal.teams;
+  const date = officialDate(state);
+  const year = leagueYear(date);
+  let best: { id: string; toSeller: number; toBuyer: number; over: number } | null = null;
+  for (const id of teamPlayerIds(state, buyer)) {
+    const ps = state.players[id];
+    if (ps.status !== "active" && ps.status !== "camp") continue;
+    if (!canTradePlayer(state, id, seller).ok || hasNoTradeClause(id, state) || justArrived(state, id) || cornerstone(state, buyer, id)) continue;
+    const d = dealOf(state, id);
+    if (!d) continue;
+    // What leaving takes off his club's books this year: the rest of his pay, less the bonus that stays behind.
+    const freed = dealCapHit(tradedDeal(d, seller, date), year) - tradeCharges(d, date).thisYear;
+    if (freed < short) continue;
+    const mine = playerValue(state, "gm", buyer, id, { date });
+    if (mine.role > 0.5) continue;
+    const over = freed - short;
+    if (!best || over < best.over) best = { id, toSeller: playerValue(state, "gm", seller, id, { date }).points, toBuyer: Math.max(0, mine.points), over };
+  }
+  if (!best) return null;
+  const withBack: TradeDeal = { teams: deal.teams, send: [deal.send[0], [...deal.send[1], { kind: "player", id: best.id }]] };
+  // The seller has to be able to take him on too.
+  if (capAfter(state, withBack, 0).space < 0 || capAfter(state, withBack, 1).space < 0) return null;
+  return { id: best.id, toSeller: best.toSeller, toBuyer: best.toBuyer };
 }
 
 /**

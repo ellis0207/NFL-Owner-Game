@@ -123,9 +123,10 @@ export interface CapSummary {
   rule: "top51" | "full";
 }
 
-export function capSummary(state: GameState, team: string, year = leagueYear(state.date)): CapSummary {
+/** `full`: count everyone as the season will (the 53, the practice squad and reserve), even in the top-51 months. */
+export function capSummary(state: GameState, team: string, year = leagueYear(state.date), full = false): CapSummary {
   const ids = teamPlayerIds(state, team);
-  const rule = year > leagueYear(state.date) || isTop51(state.date) ? "top51" : "full";
+  const rule = !full && (year > leagueYear(state.date) || isTop51(state.date)) ? "top51" : "full";
   let players: number;
   if (rule === "top51") {
     const hits = ids.map((id) => capHit(id, year, state)).sort((a, b) => b - a);

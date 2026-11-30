@@ -59,6 +59,12 @@ export function emptyTeamBox(): TeamBox {
   };
 }
 
+/** Special teams units by depth chart slot: position, first slot, how many. */
+export const COVER: [Position, number, number][] = [["LB", 2, 3], ["S", 2, 2], ["CB", 3, 2], ["TE", 2, 1], ["RB", 2, 1], ["WR", 4, 1]];
+export const RETURN: [Position, number, number][] = [["LB", 2, 2], ["S", 2, 1], ["CB", 2, 2], ["TE", 1, 1], ["RB", 1, 1], ["WR", 3, 3], ["EDGE", 2, 2], ["IDL", 3, 1]];
+export const KICK: [Position, number, number][] = [["OT", 0, 2], ["OG", 0, 2], ["C", 1, 1], ["OT", 2, 1], ["OG", 2, 1], ["TE", 0, 2]];
+export const BLOCK: [Position, number, number][] = [["EDGE", 0, 2], ["IDL", 0, 3], ["LB", 0, 2], ["CB", 0, 2], ["IDL", 3, 2], ["EDGE", 2, 2]];
+
 export interface Team {
   side: Side;
   id: string;
@@ -383,10 +389,18 @@ export abstract class SimTeams {
 
   /** Ten coverage players for a kick: backups who play special teams. */
   coverage(team: Team): string[] {
+    return this.unit(team, COVER);
+  }
+
+  /**
+   * Who is on the field for the other special teams units, for the snap counts only: the return
+   * team (backups again, a few more of them), the field goal and extra point team (the line and the
+   * tight ends) and the block team (the front seven and corners). Every player active on game day
+   * plays somewhere, as in the league.
+   */
+  unit(team: Team, plan: [Position, number, number][]): string[] {
     const out: string[] = [];
-    for (const [pos, from, n] of [["LB", 2, 3], ["S", 2, 2], ["CB", 3, 2], ["TE", 2, 1], ["RB", 2, 1], ["WR", 4, 1]] as [Position, number, number][]) {
-      out.push(...team.chart[pos].filter((id) => !team.out.has(id)).slice(from, from + n));
-    }
+    for (const [pos, from, n] of plan) out.push(...team.chart[pos].filter((id) => !team.out.has(id)).slice(from, from + n));
     return out;
   }
 

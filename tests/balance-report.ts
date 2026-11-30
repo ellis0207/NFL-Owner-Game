@@ -8,7 +8,8 @@
 //
 // Run: npx vite-node tests/balance-report.ts [seasons] [seeds, comma separated]
 //   ERA=<2011-2025> starts in a historical season; RECESSION=<year> forces a
-//   downturn that year; OUT=<file> writes the summary as JSON.
+//   downturn that year; OUT=<file> writes the summary as JSON; SAVE_DIR=<dir>
+//   keeps each season-end save for other reports to read.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 
@@ -35,17 +36,18 @@ const RANGES = {
   secondsPerSeason: [0, 150],
   saveGrowthKB: [0, 300],
   hcFirings: [2, 12],
-  trades: [20, 60],
+  trades: [30, 90],
   topQbShare: [0.12, 0.27],
   eliteChange: [-0.35, 0.35],
   winSpread: [0.13, 0.25],
   relocationsPerSeason: [0, 0.5],
   cpuClubsShortOfCash: [0, 4],
+  cpuOverCapAtDeadline: [0, 4],
 } as const;
 
 interface SeasonRow {
   seed: number; season: number; secs: number; saveKB: number; hc: number; trades: number; topQb: number; elite: number;
-  winSpread: number; overCapAtLeagueYear: number; relocations: number; cpuShort: number; statMisses: string[]; errors: string[];
+  winSpread: number; overCapAtLeagueYear: number; overCapAtDeadline: number; relocations: number; cpuShort: number; statMisses: string[]; errors: string[];
 }
 
 function spread(state: GameState): number {
@@ -70,6 +72,7 @@ for (const seed of seeds) {
     let spreadAtEnd = 0;
     let statMisses: string[] = [];
     let overCap = 0;
+    let overAtDeadline = 0;
     const errors: string[] = [];
     let firstBad = "";
     const checkAt = new Set([RULES.keyDates.regularSeasonStart, RULES.keyDates.tradeDeadline, RULES.keyDates.superBowl]);
@@ -89,6 +92,9 @@ for (const seed of seeds) {
         overCap = over.length;
         if (overCap) { errors.push(`over the cap when the ${y} league year opened: ${over.map((t) => `${t.id} by ${Math.round(-capSummary(state, t.id, y).space / 1000)}K`).join(", ")}`); firstBad ||= state.date; }
       }
+      // In the season every player counts, the practice squad and reserve too: clubs that budgeted only
+      // for the top 51 of the spring end up over the cap and can't take on a player at the deadline.
+      if (state.date === RULES.keyDates.tradeDeadline) overAtDeadline = TEAMS.filter((t) => t.id !== state.userTeam && capSummary(state, t.id).space < 0).length;
       if (checkAt.has(state.date)) for (const v of invariants(state)) { errors.push(`${state.date} ${v.rule}: ${v.detail}`); firstBad ||= state.date; }
     }
     const secs = (Date.now() - t0) / 1000;
@@ -106,10 +112,11 @@ for (const seed of seeds) {
     const cpuShort = Object.values(state.rivals?.clubs ?? {}).filter((c) => (c as { cash: number }).cash < 0).length;
     const packed = await compress(state);
     const kb = packed.length / 1024;
+    if (process.env.SAVE_DIR) { mkdirSync(process.env.SAVE_DIR, { recursive: true }); writeFileSync(`${process.env.SAVE_DIR}/seed${seed}-${era ?? 2026}-${season}.txt`, packed); }
     state = await decompress(packed);
-    const row: SeasonRow = { seed, season, secs, saveKB: kb, hc, trades, topQb, elite, winSpread: spreadAtEnd, overCapAtLeagueYear: overCap, relocations, cpuShort, statMisses, errors };
+    const row: SeasonRow = { seed, season, secs, saveKB: kb, hc, trades, topQb, elite, winSpread: spreadAtEnd, overCapAtLeagueYear: overCap, overCapAtDeadline: overAtDeadline, relocations, cpuShort, statMisses, errors };
     rows.push(row);
-    console.log(`seed ${seed} ${season}: ${secs.toFixed(0)}s, save ${kb.toFixed(0)} KB (+${(kb - lastKB).toFixed(0)}), HC fired ${hc}, trades ${trades}, top QB ${(topQb * 100).toFixed(1)}%, elite ${elite}, win spread ${spreadAtEnd.toFixed(3)}, over cap at league year ${overCap}, relocations ${relocations}, CPU clubs short of cash ${cpuShort}, stat marks outside the real ranges ${statMisses.length}${errors.length ? `, ERRORS ${errors.length}` : ""}`);
+    console.log(`seed ${seed} ${season}: ${secs.toFixed(0)}s, save ${kb.toFixed(0)} KB (+${(kb - lastKB).toFixed(0)}), HC fired ${hc}, trades ${trades}, top QB ${(topQb * 100).toFixed(1)}%, elite ${elite}, win spread ${spreadAtEnd.toFixed(3)}, over cap at league year ${overCap}, CPU over cap at the deadline ${overAtDeadline}, relocations ${relocations}, CPU clubs short of cash ${cpuShort}, stat marks outside the real ranges ${statMisses.length}${errors.length ? `, ERRORS ${errors.length}` : ""}`);
     if (errors.length) hard.push({ seed, date: firstBad, team: state.userTeam, errors: [...new Set(errors)].slice(0, 20) });
     lastKB = kb;
     void economy;
@@ -131,6 +138,7 @@ for (const r of rows) {
   check("topQbShare", r.topQb, where);
   if (r.winSpread) check("winSpread", r.winSpread, where);
   check("cpuClubsShortOfCash", r.cpuShort, where);
+  check("cpuOverCapAtDeadline", r.overCapAtDeadline, where);
   // Player statistics: a count or leader far outside the real league's spread.
   for (const m of r.statMisses) warn.push(`${where}: player stats ${m}`);
 }

@@ -9,7 +9,7 @@ import { cpuPayCut, june1Left, june1Preview, releaseJune1 } from "./capmoves";
 import { lockedSpace } from "./capplan";
 import { inAgreedTrade } from "./trades";
 import { agentFor, changeMorale, changeTrust, priorities } from "./agents";
-import { addDeadMoney, capHit, capSummary, invalidateRosters, releaseCost, teamPlayerIds, yearsExpIn } from "./cap";
+import { addDeadMoney, capHit, capSummary, invalidateRosters, isTop51, practiceSquadCapHit, releaseCost, teamPlayerIds, yearsExpIn } from "./cap";
 import { addOneYear, dealCapHit, dealOf, lastYear, leagueYear, minimumSalary, projectedCap, rookieScale, salaryCap } from "./contracts";
 import { addDays, ageOn, shortDate } from "./dates";
 import { payCash } from "./finance";
@@ -333,7 +333,24 @@ export function plannedSpace(state: GameState, team: string): number {
   const space = capSummary(state, team, NEXT).space;
   const voids = state.date < KEY.newLeagueYear ? projectedVoids(state, team) : 0;
   const rookies = state.date < KEY.draftStart ? rookieReserve(state, team) : 0;
-  return space - voids - rookies;
+  return space - voids - rookies - seasonReserve(NEXT);
+}
+
+/**
+ * What the season costs beyond the top 51 a club counts in the spring: the
+ * practice squad, the last two spots on the 53 and the players signed to replace
+ * the injured, who count while the injured still do. Front offices keep this
+ * much back, or they open the season over the cap.
+ */
+export function seasonReserve(year: number): number {
+  return RULES.rosterLimits.practiceSquad * practiceSquadCapHit() + 6 * minimumSalary(1, year);
+}
+
+/** Room a CPU club can spend today: in the top-51 months it holds the season's reserve back. */
+export function spendable(state: GameState, team: string): number {
+  const year = leagueYear(state.date);
+  const space = capSummary(state, team, year).space;
+  return isTop51(state.date) ? space - seasonReserve(year) : space;
 }
 
 /**
@@ -412,7 +429,8 @@ function cpuTags(state: GameState): void {
     if (state.date !== day) continue;
     // Room the front office can find: restructures of its big deals, plus a cut or two.
     const flex = Math.min(60_000_000 * scale, 0.35 * restructureCandidates(state, team).reduce((s, x) => s + capHit(x.id, NEXT, state), 0));
-    const room = plannedSpace(state, team) + flex + 15_000_000 * scale;
+    // The summer's reserve for the practice squad isn't a reason to let a starter walk: it's found later.
+    const room = plannedSpace(state, team) + seasonReserve(NEXT) + flex + 15_000_000 * scale;
     const pick = pendingFreeAgents(state, team)
       .filter((id) => faClass(id) === "UFA" && state.negotiations[id]?.status !== "open")
       .map((id) => {
@@ -564,25 +582,30 @@ function complyAll(state: GameState): void {
 }
 
 /** Over the cap once the league year is open: restructure, then release the least value per dollar saved until compliant. */
-export function comply(state: GameState, team: string, floor = 60): void {
-  if (capSummary(state, team).space >= 0) return;
+/**
+ * `full`: count the whole season's roster (the 53, practice squad and reserve), as the cutdown does;
+ * `keep`: room to leave on top, for a practice squad still to be signed.
+ */
+export function comply(state: GameState, team: string, floor = 60, full = false, keep = 0): void {
+  const room = () => capSummary(state, team, leagueYear(state.date), full).space - keep;
+  if (room() >= 0) return;
   const later = leagueYear(state.date) + 1;
   for (const squeeze of [false, true]) {
     for (const b of restructureCandidates(state, team, squeeze)) {
-      if (capSummary(state, team).space >= 0) return;
+      if (room() >= 0) return;
       const yearsLeft = (lastYear(dealOf(state, b.id)!) ?? 0) - leagueYear(state.date);
       restructure(state, b.id, futureRoom(state, team, later) < 0 && yearsLeft >= 1 ? 2 : 0);
     }
   }
   // Veterans asked to take less before anyone is cut.
   for (const id of teamPlayerIds(state, team)) {
-    if (capSummary(state, team).space >= 0) return;
+    if (room() >= 0) return;
     const age = ageOn(PLAYER_BY_ID[id].birthDate, state.date) ?? 26;
     if (age >= 29 && !inAgreedTrade(state, id)) cpuPayCut(state, team, id, teamValue(state, team, id, leagueYear(state.date)));
   }
   const year = leagueYear(state.date);
   // Deep in the red, a team cuts real money rather than a roster's worth of minimum deals.
-  const short = -capSummary(state, team).space;
+  const short = -room();
   const cands = teamPlayerIds(state, team)
     .map((id) => ({ id, saved: releaseCost(id, state).savingsThisYear, v: teamValue(state, team, id, year) }))
     .filter((x) => x.saved >= Math.max(1_000_000, Math.min(short, 12_000_000) / 3) && !inAgreedTrade(state, x.id))
@@ -592,15 +615,15 @@ export function comply(state: GameState, team: string, floor = 60): void {
     news(state, "log", `The ${teamLabel(team)} release ${PLAYER_BY_ID[id].position} ${PLAYER_BY_ID[id].name} to get under the cap${dead > 1_000_000 ? `, taking ${money(dead)} in dead money` : ""}`);
   };
   for (const c of cands.slice(0, 8)) {
-    if (capSummary(state, team).space >= 0 || rosterCount(state, team).roster <= floor) break;
+    if (room() >= 0 || rosterCount(state, team).roster <= floor) break;
     cut(c.id);
   }
   // Still over once the league year has opened: the league won't wait. Anyone whose release saves money
   // can go, down to a bare offseason roster that gets filled back in at the minimum later.
-  if (!isOffseason(state.date) || state.date < KEY.newLeagueYear || capSummary(state, team).space >= 0) return;
+  if (!isOffseason(state.date) || state.date < KEY.newLeagueYear || room() >= 0) return;
   // First every deal that can still be restructured, whoever it belongs to.
   for (const id of teamPlayerIds(state, team)) {
-    if (capSummary(state, team).space >= 0) return;
+    if (room() >= 0) return;
     const d = dealOf(state, id)!;
     const yearsLeft = (lastYear(d) ?? 0) - year;
     // Void years only on a deal not reworked last year: stacking them every spring is how a club's dead
@@ -613,15 +636,15 @@ export function comply(state: GameState, team: string, floor = 60): void {
     .filter((x) => x.saved > 0 && !inAgreedTrade(state, x.id))
     .sort((a, b) => a.v / a.saved - b.v / b.saved);
   for (const c of rest) {
-    if (capSummary(state, team).space >= 0 || rosterCount(state, team).roster <= Math.min(floor, 46)) break;
+    if (room() >= 0 || rosterCount(state, team).roster <= Math.min(floor, 46)) break;
     cut(c.id);
   }
   // At the floor and still over: the league won't wait, so the biggest savings go, even below it.
   for (const c of [...rest].sort((a, b) => b.saved - a.saved)) {
-    if (capSummary(state, team).space >= 0 || rosterCount(state, team).roster <= 36) break;
+    if (room() >= 0 || rosterCount(state, team).roster <= 36) break;
     if (state.players[c.id]?.team === team) cut(c.id);
   }
-  if (capSummary(state, team).space < 0 && team !== state.userTeam && state.date === KEY.newLeagueYear) {
+  if (room() < 0 && team !== state.userTeam && state.date === KEY.newLeagueYear) {
     news(state, "contracts", `The ${teamLabel(team)} are still over the cap after the league year opened; the league won't approve a signing until they get under`);
   }
 }

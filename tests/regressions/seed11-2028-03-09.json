@@ -1,0 +1,9 @@
+{
+  "team": "NYG",
+  "seed": 11,
+  "until": "2028-03-09",
+  "era": null,
+  "errors": [
+    "over the cap when the 2028 league year opened: PHI by 621K"
+  ]
+}
