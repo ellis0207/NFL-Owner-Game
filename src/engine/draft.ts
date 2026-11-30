@@ -66,7 +66,6 @@ onSeasonChange(() => {
   FIRST_MOCK = addDays(KEY.regularSeasonStart, -1);
   LAST_MOCK = addDays(KEY.draftStart, -1);
 });
-const ROSTER_MAX = RULES.rosterLimits.offseason;
 
 /**
  * The 2027 compensatory picks: NFL.com's projection from the real 2026 free
@@ -372,9 +371,9 @@ export function rookieDeal(team: string, overall: number, date: string): Deal {
 }
 
 /** Undrafted free agents get three-year minimum deals and a small signing bonus. */
-function udfaDeal(team: string, date: string, bonus: number): Deal {
+export function udfaDeal(team: string, date: string, bonus: number, first = DRAFT_YEAR): Deal {
   const proration = Math.round(bonus / 3);
-  const years = [0, 1, 2].map((i) => ({ year: DRAFT_YEAR + i, base: minimumSalary(i, DRAFT_YEAR + i), proration, bonus: 0, guaranteed: 0, injuryGuaranteed: 0 }));
+  const years = [0, 1, 2].map((i) => ({ year: first + i, base: minimumSalary(i, first + i), proration, bonus: 0, guaranteed: 0, injuryGuaranteed: 0 }));
   const total = bonus + years.reduce((s, y) => s + y.base, 0);
   return { team, signed: date, kind: "rookie", signingBonus: bonus, total, apy: Math.round(total / 3), guaranteedAtSigning: bonus, years };
 }
@@ -418,6 +417,12 @@ function register(state: GameState, id: string, team: string, pick: { round: num
   const t = h.nfl ?? h;
   HIDDEN_RATINGS[id] = { overall: t.overall, potential: t.potential, durability: h.durability, traits: { ...t.traits } };
   registered.add(id);
+}
+
+/** Adds an undrafted player from a year's class to the league's list (a historical start's made-up camp bodies, campfill.ts). */
+export function registerUndrafted(state: GameState, id: string, team: string, year: number): boolean {
+  register(state, id, team, null, year);
+  return !!PLAYER_BY_ID[id];
 }
 
 /** Puts this save's draftees back in the league's player list (after loading a save): past drafts, then this one. */
@@ -814,7 +819,7 @@ function udfaRush(state: GameState): void {
   const rng = rngFor(state.seed, "udfa");
   const teams = TEAMS.map((t) => t.id).sort(() => rng() - 0.5);
   const want: Record<string, number> = {};
-  for (const t of teams) want[t] = Math.max(4, Math.min(16, ROSTER_MAX + 4 - rosterCount(state, t).roster));
+  for (const t of teams) want[t] = Math.max(4, Math.min(16, RULES.rosterLimits.offseason + 4 - rosterCount(state, t).roster));
   const signed: Record<string, string[]> = {};
   const sign = (id: string, team: string, bonus: number) => {
     register(state, id, team, null);
@@ -852,7 +857,7 @@ function udfaRush(state: GameState): void {
   // Teams over 90 let veterans go.
   const cut: string[] = [];
   for (const team of teams) {
-    for (let i = 0; i < 25 && rosterCount(state, team).roster > ROSTER_MAX; i++) {
+    for (let i = 0; i < 25 && rosterCount(state, team).roster > RULES.rosterLimits.offseason; i++) {
       const id = weakestOnRoster(state, team, "WR");
       if (!id) break;
       releasePlayer(state, id);
@@ -867,7 +872,7 @@ function udfaRush(state: GameState): void {
     (race.won.length || race.lost.length ? `Of the players you made offers to, ${race.won.length} chose us${race.lost.length ? ` and ${race.lost.length} went elsewhere (${race.lost.map(([id, t]) => `${dc.byId[id].name} to the ${teamLabel(t)}`).join(", ")})` : ""}. ` : "") +
     `We signed ${ours.length} undrafted free agents as soon as the draft ended: ` +
     `${ours.map((id) => `${dc.byId[id].position} ${dc.byId[id].name} (${schoolName(dc.byId[id].school)})`).join(", ")}.` +
-    (cut.length ? `\n\nTo stay at ${ROSTER_MAX} we released ${cut.map((id) => `${PLAYER_BY_ID[id].position} ${PLAYER_BY_ID[id].name}`).join(", ")}.` : "") +
+    (cut.length ? `\n\nTo stay at ${RULES.rosterLimits.offseason} we released ${cut.map((id) => `${PLAYER_BY_ID[id].position} ${PLAYER_BY_ID[id].name}`).join(", ")}.` : "") +
     `\n\nWe're at ${rosterCount(state, state.userTeam).roster} players.`);
 }
 

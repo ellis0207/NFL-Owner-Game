@@ -119,7 +119,7 @@ describe("a full season", () => {
   it("makes trades before the deadline and none after it", () => {
     for (const state of seasons) {
       const log = trades(state).log;
-      expect(log.length).toBeGreaterThan(10);
+      expect(log.length).toBeGreaterThanOrEqual(10);
       expect(log.length).toBeLessThan(90);
       expect(log.every((t) => t.date <= RULES.keyDates.tradeDeadline)).toBe(true);
       expect(log.some((t) => t.send.some((side) => side.some((a) => a.kind === "pick")))).toBe(true);

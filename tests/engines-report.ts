@@ -21,8 +21,8 @@ const { ageOn } = await import("../src/engine/dates");
 
 /**
  * Real benchmarks (2015-2024 unless noted). Rosters: 53-man rosters average about 26.2
- * years, with about 15% at 30 or older and 20-25% first-year players; a club uses 70 to 80
- * players a season. Trades: 30-50 deals a league year that involve players or picks, about a
+ * years, with about 15% at 30 or older and 20-25% first-year players; a club uses 70 to 72
+ * players a season (2023-24 snap counts; 67-68 a club league-wide, a player counted once). Trades: 30-50 deals a league year that involve players or picks, about a
  * third during the draft, 8-15 in the deadline's last week. Staff: 4-10 head coach changes a
  * year (mean ~6.5), about one in five head coaches gone after two seasons, median tenure of
  * the coaches in place ~3 seasons; 3-7 GM changes. The market: the top deal at each position
@@ -47,7 +47,7 @@ const ages = playedIds.map((id) => ageOn(PLAYER_BY_ID[id]?.birthDate ?? null, `$
 const newIds = new Set(h.drafts.filter((d) => d.year === last).flatMap((d) => [...d.picks.map((p) => p[0]), ...d.udfa.map((u) => u[0])]));
 const rookies = playedIds.filter((id) => newIds.has(id)).length;
 const used = playedIds.length / TEAMS.length;
-console.log(`\nRosters (${playedIds.length} played in ${last}): mean age ${(ages.reduce((a, b) => a + b, 0) / ages.length).toFixed(1)} (real ~26.2), 30+ ${pct(ages.filter((a) => a >= 30).length / ages.length)} (real ~15%), rookies ${pct(rookies / playedIds.length)}${newIds.size ? "" : " (no class archived)"} (real ~18%), players with snaps per club ${used.toFixed(0)} (real 70-80)`);
+console.log(`\nRosters (${playedIds.length} played in ${last}): mean age ${(ages.reduce((a, b) => a + b, 0) / ages.length).toFixed(1)} (real ~26.2), 30+ ${pct(ages.filter((a) => a >= 30).length / ages.length)} (real ~15%), rookies ${pct(rookies / playedIds.length)}${newIds.size ? "" : " (no class archived)"} (real ~18%), players with snaps, league-wide per club ${used.toFixed(0)} (real 2023-24: 67-68; counted club by club 70-72)`);
 const byAge: Record<number, number> = {};
 for (const a of ages) byAge[Math.min(36, Math.max(21, a))] = (byAge[Math.min(36, Math.max(21, a))] ?? 0) + 1;
 console.log(`  ages: ${Object.entries(byAge).map(([a, n]) => `${a}:${pct(n / ages.length)}`).join(" ")}`);
