@@ -1,11 +1,13 @@
 // The game's version, what changed in it, and where its facts come from. The
 // About page, the title screen and the one-time "what's new" notice read this.
 
-export const VERSION = "1.8";
-export const RELEASED = "2026-11-29";
+export const VERSION = "1.9";
+export const RELEASED = "2026-11-30";
 
 /** What changed in this version, in the words the About page and the title screen show. */
 export const WHATS_NEW: { title: string; text: string }[] = [
+  { title: "Full camps in every historical start", text: "A historical start now opens training camp with every club at the limit of its day: 80 players before 2011 and 90 since, instead of the 53 on the Week 1 lists. Clubs fill out with that summer's real street free agents on minimum deals, then made-up undrafted rookies, so the cut to 53 is a real cut again and the practice squad and the street have bodies for the season." },
+  { title: "Players used like the real league", text: "Practice squad players called up for a game now dress and play, and every special teams unit reaches the bottom of the game-day roster, so about 46 players a side see the field each week and a club uses about 70 players over a season, eight or nine of them for a game or two, as real clubs did in 2023 and 2024." },
   { title: "A real trade deadline", text: "CPU clubs now budget for the whole season: the practice squad, the last spots on the 53 and the players signed when starters go on injured reserve all count once the season starts, so clubs keep room back in the spring and restructure at the cutdown. Before, most clubs ran over the cap all season and nobody could take on a player in October. Contenders now pay for the playoff run, settle for a smaller edge at the deadline and send a backup's salary back when the money doesn't fit, so the last weeks before the deadline bring a run of deals. A club that only just got under the cap on the new league year no longer signs a camp body that puts it back over." },
   { title: "Every player on the field", text: "Special teams now use the whole game-day roster: return units, the field goal and extra point team and the block team each have their own players, so about 45 players a side see the field each week, as in the league, and backups build up snaps you can read on their pages." },
   { title: "Historical clubs spend like real ones", text: "A historical start now opens camp with each club near the cap the way real clubs were: deals the archive cut short after a release run their real length, veterans the archive had no deal for get one priced for their season, and each club carries the dead money it had when camp opened (modeled, since the open data has no per-club figure). Clubs no longer carry a third of the cap into the next league year, free agents cost more in a league with money to spend, and clubs flush with room sign depth and extend their starters earlier. Saves started before keep the books they began with." },

@@ -1234,7 +1234,7 @@ contract archive covers only part of each roster, so the rest of the deals are
 modeled from the player's standing, draft slot and the cap. Earlier seasons
 play by their own rules: 16 games before 2021, a 12-team playoff field before
 2020, the old kickoff, extra-point and overtime rules (sudden death before
-2012), 45 active on game day before 2011, smaller practice squads, rookie deals
+2012), 45 active on game day before 2011, 80 in camp before 2011, smaller practice squads, rookie deals
 with no wage scale before 2011, the 1993 labor deal as extended in 2006, the
 uncapped 2010 year (free agency after six seasons), the 2011 lockout from March
 12 to July 25, and the 2011 deal until the 2020 one. A 1999-2001 start is the
@@ -1427,8 +1427,11 @@ rosters on the same scale, without changing anyone else's rating.
   Version 65 use each side's most-used players by position.
 
 - Historical packs: through 2016 the weekly roster files list only each
-  team's 53 and reserve lists at the first game, so those camps open with
-  about 50 to 60 players instead of 90. Coordinators, general managers,
+  team's 53 and reserve lists at the first game, and the pack has no
+  undrafted rookies, so a new game fills each camp to the limit (80 before
+  2011, 90 since; `campfill.ts`) with the pack's street free agents on minimum
+  deals and made-up undrafted rookies from a generated class, archived as
+  that year's undrafted signings so a reload finds them. Coordinators, general managers,
   position coaches and the preseason schedule are generated for those seasons,
   and dead money starts from the contracts alone.
 - Dead money and adjusted caps are a team-level OverTheCap snapshot

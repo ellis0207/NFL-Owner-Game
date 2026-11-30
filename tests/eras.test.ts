@@ -304,6 +304,24 @@ describe("historical starts", () => {
     expect(practiceSquadBase(st(2011), 2020)).toBe(16);
   });
 
+  it("a historical start opens camp full: 80 before 2011, 90 since, made-up undrafted rookies kept on reload", async () => {
+    for (const [year, limit] of [[2005, 80], [2012, 90]] as const) {
+      const e = await engineFor(year);
+      const s = e.newGame("DAL", "Test", { capRules: "real" }, 3);
+      expect(e.RULES.rosterLimits.offseason).toBe(limit);
+      for (const t of e.TEAMS) expect(e.teamPlayerIds(s, t.id).length).toBeGreaterThanOrEqual(limit - 1);
+      const madeUp = s.history.drafts.flatMap((d) => d.udfa.map((u) => u[0]));
+      expect(madeUp.length).toBeGreaterThan(300);
+      // Nobody's draft class is re-graded from them.
+      expect(s.history.drafts.every((d) => d.picks.length === 0 && d.year <= year)).toBe(true);
+      const ratings = madeUp.map((id) => e.HIDDEN_RATINGS[id]?.overall);
+      expect(ratings.every((r) => typeof r === "number")).toBe(true);
+      const back = await e.decompress(await e.compress(s));
+      expect(madeUp.map((id) => e.HIDDEN_RATINGS[id]?.overall)).toEqual(ratings);
+      expect(madeUp.every((id) => back.players[id]?.team && e.PLAYER_BY_ID[id])).toBe(true);
+    }
+  }, 240_000);
+
   it("the 2026 start carries no era and keeps its own data", async () => {
     const e = await engineFor(null);
     expect(e.HISTORICAL).toBe(false);

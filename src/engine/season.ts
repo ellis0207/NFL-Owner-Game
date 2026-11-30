@@ -1,5 +1,6 @@
 // The game clock: starting a new game and moving the league forward one day.
 import { applyPackMoney } from "./packcap";
+import { fillHistoricCamps } from "./campfill";
 import { causesDaily } from "./causes";
 import { archiveDaily } from "./archive";
 import { constructionDaily } from "./construction";
@@ -197,6 +198,7 @@ export function newGame(userTeam: string, ownerName: string, settings: Settings,
   ensureScouts(state);
   setupOwner(state, profile);
   approvePlan(state, leagueYear(state.date));
+  fillHistoricCamps(state);
   const team = TEAM_BY_ID[userTeam];
   startHoldouts(state);
   const cap = capSummary(state, userTeam);

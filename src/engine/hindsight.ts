@@ -75,7 +75,8 @@ function letter(ratio: number): string {
 
 /** Re-grades a draft class after `after` seasons, from what its players did in them. */
 export function regradeDraft(state: GameState, year: number, after: 2 | 4): DraftRegrade | null {
-  const d = history(state).drafts.find((x) => x.year === year);
+  // A historical start's own year holds only the made-up camp bodies it opened with (campfill.ts).
+  const d = history(state).drafts.find((x) => x.year === year && x.picks.length);
   if (!d) return null;
   const seasons = Array.from({ length: after }, (_, i) => year + i);
   const kept = hindsight(state).dayGrades?.[year] ?? {};

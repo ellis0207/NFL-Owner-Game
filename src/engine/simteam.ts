@@ -61,9 +61,9 @@ export function emptyTeamBox(): TeamBox {
 
 /** Special teams units by depth chart slot: position, first slot, how many. */
 export const COVER: [Position, number, number][] = [["LB", 2, 3], ["S", 2, 2], ["CB", 3, 2], ["TE", 2, 1], ["RB", 2, 1], ["WR", 4, 1]];
-export const RETURN: [Position, number, number][] = [["LB", 2, 2], ["S", 2, 1], ["CB", 2, 2], ["TE", 1, 1], ["RB", 1, 1], ["WR", 3, 3], ["EDGE", 2, 2], ["IDL", 3, 1]];
-export const KICK: [Position, number, number][] = [["OT", 0, 2], ["OG", 0, 2], ["C", 1, 1], ["OT", 2, 1], ["OG", 2, 1], ["TE", 0, 2]];
-export const BLOCK: [Position, number, number][] = [["EDGE", 0, 2], ["IDL", 0, 3], ["LB", 0, 2], ["CB", 0, 2], ["IDL", 3, 2], ["EDGE", 2, 2]];
+export const RETURN: [Position, number, number][] = [["LB", 2, 3], ["S", 2, 2], ["CB", 2, 3], ["TE", 1, 2], ["RB", 1, 2], ["WR", 3, 3], ["EDGE", 2, 3], ["IDL", 3, 2]];
+export const KICK: [Position, number, number][] = [["OT", 0, 2], ["OG", 0, 2], ["C", 1, 1], ["OT", 2, 2], ["OG", 2, 2], ["TE", 0, 2]];
+export const BLOCK: [Position, number, number][] = [["EDGE", 0, 2], ["IDL", 0, 3], ["LB", 0, 2], ["CB", 0, 2], ["IDL", 3, 3], ["EDGE", 2, 3], ["CB", 5, 2]];
 
 export interface Team {
   side: Side;
@@ -245,7 +245,7 @@ export abstract class SimTeams {
       }
     }
     if (this.pre) preseasonOrder(this.state, id, full);
-    const { chart, inactive, emergency } = this.pre ? { chart: full, inactive: [] as string[], emergency: undefined } : gameDayActives(full);
+    const { chart, inactive, emergency } = this.pre ? { chart: full, inactive: [] as string[], emergency: undefined } : gameDayActives(full, new Set(Object.values(full).flat().filter((pid) => this.state.players[pid]?.elevatedFor === this.game.date)));
     inactive.push(...late);
     // Injured players on the 53 are inactive too.
     for (const pid of teamPlayerIds(this.state, id)) {
@@ -511,7 +511,8 @@ export abstract class SimTeams {
  * The 48 who dress on game day. Healthy scratches come from the deepest
  * spots on the depth chart, keeping enough at each position to play.
  */
-export function gameDayActives(chart: Record<Position, string[]>): { chart: Record<Position, string[]>; inactive: string[]; emergency?: string } {
+/** `elevated`: practice squad players called up for the game, who dress (that is why they were called up); a man from the 53 sits instead. */
+export function gameDayActives(chart: Record<Position, string[]>, elevated: ReadonlySet<string> = new Set()): { chart: Record<Position, string[]>; inactive: string[]; emergency?: string } {
   const KEEP: Partial<Record<Position, number>> = { QB: 2, RB: 3, FB: 1, WR: 5, TE: 3, OT: 3, OG: 3, C: 2, EDGE: 4, IDL: 4, LB: 4, CB: 5, S: 4, K: 1, P: 1, LS: 1 };
   const all = Object.values(chart).reduce((s, l) => s + l.length, 0);
   let extra = all - RULES.rosterLimits.gameDayActive;
@@ -523,7 +524,9 @@ export function gameDayActives(chart: Record<Position, string[]>): { chart: Reco
     for (const pos of order) {
       if (extra <= 0) break;
       if (out[pos].length > (KEEP[pos] ?? 0)) {
-        inactive.push(out[pos].pop()!);
+        let i = out[pos].length - 1;
+        while (i > 0 && elevated.has(out[pos][i])) i--;
+        inactive.push(out[pos].splice(i, 1)[0]);
         extra--;
         removed = true;
       }

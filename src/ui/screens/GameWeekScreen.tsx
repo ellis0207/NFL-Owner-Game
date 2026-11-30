@@ -101,7 +101,8 @@ function Report({ game, team, title, Name }: { game: GameState; team: string; ti
 
 function GameDay({ game, Name }: { game: GameState; Name: NameC }) {
   const g = nextGame(game, game.userTeam, 10)!;
-  const { inactive, emergency } = gameDayActives(depthChart(game, game.userTeam, g.date));
+  const chart = depthChart(game, game.userTeam, g.date);
+  const { inactive, emergency } = gameDayActives(chart, new Set(Object.values(chart).flat().filter((id) => game.players[id]?.elevatedFor === g.date)));
   const hurt = teamPlayerIds(game, game.userTeam).filter((id) => game.players[id].status === "active" && game.players[id].injury && game.players[id].injury!.returnDate > g.date);
   return (
     <div className="panel stack tight">

@@ -375,6 +375,8 @@ export function bindRules(state: GameState): void {
   if (state.era) {
     const s = ruleSeason(state, RULES.season);
     RULES.rosterLimits.gameDayActive = s < 2011 ? 45 : s < 2020 ? 46 : 48;
+    // Camp rosters: 80 until the 2011 labor deal raised the offseason limit to 90.
+    RULES.rosterLimits.offseason = s < 2011 ? 80 : 90;
   }
   if (LEAGUE_RULES.deadlineShift) {
     const k = RULES.keyDates;

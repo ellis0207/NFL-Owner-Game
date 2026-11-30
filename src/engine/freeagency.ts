@@ -701,7 +701,7 @@ function cpuCampBodies(state: GameState): void {
     signStreetFreeAgent(state, team, pick.id);
     if (team === state.userTeam) {
       send(state, "transaction", gmName(state), "Camp signing",
-        `With an open spot on the 90 I signed ${pos} ${PLAYER_BY_ID[pick.id].name} to a one-year minimum deal for depth in camp.`);
+        `With an open spot on the ${RULES.rosterLimits.offseason} I signed ${pos} ${PLAYER_BY_ID[pick.id].name} to a one-year minimum deal for depth in camp.`);
     }
   }
 }
