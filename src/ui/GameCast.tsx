@@ -10,7 +10,7 @@ import { onColor } from "./format";
 import { PlayLine } from "./GameFeed";
 import { animAssets, type AnimAssets } from "./anim/assets";
 import { FieldPlayers } from "./anim/FieldPlayers";
-import { hdModel, playerModel, type Model3D } from "./anim/Players3D";
+import { hdModel, modelProblem, playerModel, type Model3D } from "./anim/Players3D";
 import { BroadcastField } from "./anim/BroadcastField";
 import type { Setting } from "./anim/broadcast/BroadcastStage";
 import { buildTrack } from "./anim/build";
@@ -249,13 +249,24 @@ export function FollowGame({ r, log, box, onDone, limit, start, onClock, setting
   // The broadcast view (3D, from the press box, in the home club's building): the owner's choice, kept in this browser.
   const [broadcast, setBroadcast] = useState(() => readPrefs().broadcast);
   const [hd, setHd] = useState<Model3D | null>(null);
+  // What the switch is doing: loading the new view's players, or why it couldn't start (shown beside the buttons).
+  const [bcNote, setBcNote] = useState<string | null>(null);
+  const bcFailed = (why: string) => {
+    setBroadcast(false);
+    writePrefs({ ...readPrefs(), broadcast: false });
+    setBcNote(`The new view couldn't start on this device: ${why}.`);
+  };
   useEffect(() => {
     if (!broadcast || !setting || hd) return;
     let open = true;
-    void hdModel().then((m) => { if (open) { setHd(m); if (!m) setBroadcast(false); } });
+    setBcNote("Loading the new view…");
+    void hdModel().then((m) => {
+      if (!open) return;
+      if (m) { setHd(m); setBcNote(null); } else bcFailed(modelProblem() ?? "the 3D players didn't load");
+    });
     return () => { open = false; };
   }, [broadcast, setting, hd]);
-  const toggleBroadcast = () => { const next = !broadcast; setBroadcast(next); writePrefs({ ...readPrefs(), broadcast: next }); };
+  const toggleBroadcast = () => { const next = !broadcast; setBcNote(null); setBroadcast(next); writePrefs({ ...readPrefs(), broadcast: next }); };
   useEffect(() => {
     const still = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (!readPrefs().animate || still) return;
@@ -370,7 +381,7 @@ export function FollowGame({ r, log, box, onDone, limit, start, onClock, setting
         <ScoreBug r={r} cast={cast} />
         {broadcast && hd && setting && assets ? (
           <BroadcastField model={hd} setting={setting} teams={[ids[side], ids[1 - side]]} offenseHome={side === 1} track={stage?.track ?? null}
-            ball={cast.ball} toGain={cast.down ? cast.toGain : null} playing={!!play} speed={speed} onEnd={ended} />
+            ball={cast.ball} toGain={cast.down ? cast.toGain : null} playing={!!play} speed={speed} onEnd={ended} onFail={bcFailed} />
         ) : (
           <div className="gridiron-wrap">
             <Field r={r} cast={cast} players={!!stage} live={!!play} view={view} />
@@ -414,6 +425,7 @@ export function FollowGame({ r, log, box, onDone, limit, start, onClock, setting
           {assets && <button className="btn" onClick={() => setSpeed(speed === 1 ? 2 : speed === 2 ? 4 : 1)} aria-label={`Animation speed ${speed}x; press to change`}>Speed {speed}x</button>}
           {over && !play && <button className="btn primary" onClick={onDone}>Box score</button>}
         </div>
+        {bcNote && <p className="muted small" role="status">{bcNote}</p>}
         {done && live && !play && <p className="muted small">You're caught up: this game is live. {onClock ? "Watch on to see more of it." : "Move the clock on to see more of it."}</p>}
         <span className="muted small">{live ? `Play ${seen}, live.` : `Play ${seen} of ${total}.`} The right and left arrow keys step forward and back.</span>
       </div>
