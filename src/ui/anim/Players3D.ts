@@ -46,7 +46,7 @@ export function hdModel(): Promise<Model3D | null> {
  * The loader would fetch that data URI, which a page's content policy may block, so the buffer is decoded here and
  * the whole thing handed over as one binary glTF (GLB) instead.
  */
-function toGlb(text: string): ArrayBuffer {
+export function toGlb(text: string): ArrayBuffer {
   const json = JSON.parse(text) as { buffers?: { uri?: string; byteLength: number }[] };
   const buf = json.buffers?.[0];
   const m = buf?.uri ? /^data:[^;]*;base64,(.*)$/.exec(buf.uri) : null;
@@ -503,7 +503,8 @@ export class Squad {
       const mixer = new THREE.AnimationMixer(model);
       this.figs.push({
         root, model, mixer, actions: new Map(), num, plan: plan(track, i, seed, W.stretch),
-        hand: model.getObjectByName("hand.R") ?? model, head: model.getObjectByName("head") ?? model,
+        // three.js drops the dot from glTF node names ("hand.R" loads as "handR").
+        hand: model.getObjectByName("handR") ?? model, head: model.getObjectByName("head") ?? model,
       });
     });
   }
