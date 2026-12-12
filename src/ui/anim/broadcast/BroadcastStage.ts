@@ -43,6 +43,9 @@ export class BroadcastStage {
   private squad: Squad;
   private path: { x: Float32Array; z: Float32Array; fov: Float32Array } | null = null;
   private resting: [number, number] = [0, 0];
+  private dir = 1;
+  /** The replay camera: low behind the end zone the offense was heading for, looking back up the field at the ball. */
+  replay = false;
   /** The lines the broadcast lays on the field: the line of scrimmage in blue, the line to gain in yellow. */
   private los: THREE.Mesh;
   private gain: THREE.Mesh;
@@ -127,6 +130,7 @@ export class BroadcastStage {
   /** Puts a play's men on the field and works out the camera's move for it. */
   setTrack(track: Track, teams: [string, string], offenseHome: boolean, seed: number): void {
     this.squad.setTrack(track, teams, offenseHome, seed);
+    this.dir = track.dir >= 0 ? 1 : -1;
     const frames = track.pos[0].length / 2;
     const want = (f: number) => {
       const [bx, bz] = spot(track.ball[f * 3], track.ball[f * 3 + 1]);
@@ -137,7 +141,7 @@ export class BroadcastStage {
     const x = new Float32Array(frames), z = new Float32Array(frames), fov = new Float32Array(frames);
     for (let f = 0; f < frames; f++) {
       const [bx, bz, bh] = want(f);
-      x[f] = bx + (f === 0 ? track.dir * 4 : 0);
+      x[f] = bx + (f <= (track.snapAt ?? 0) ? track.dir * 4 : 0);
       z[f] = bz * 0.85;
       // Wider when the ball is in the air high and long, as on a kick or a deep throw.
       let lo = bx, hi = bx;
@@ -187,9 +191,17 @@ export class BroadcastStage {
       fov = p.fov[f] + (p.fov[g] - p.fov[f]) * k;
     }
     cx = Math.max(-62, Math.min(62, cx));
-    cam.fov = fov;
-    cam.position.set(cx * 0.94, HIGH, HALF_W + BACK);
-    cam.lookAt(cx, 0, cz - 2);
+    if (this.replay) {
+      // From the end zone, up a few rows and a little off the posts: a long lens framing about twenty yards across the ball.
+      const ex = this.dir * 76, far = Math.max(14, Math.abs(ex - cx));
+      cam.fov = Math.min(42, Math.max(7, (2 * Math.atan(11 / far) * 180) / Math.PI));
+      cam.position.set(ex, 11, cz * 0.5 + 7);
+      cam.lookAt(cx, 1.2, cz);
+    } else {
+      cam.fov = fov;
+      cam.position.set(cx * 0.94, HIGH, HALF_W + BACK);
+      cam.lookAt(cx, 0, cz - 2);
+    }
     cam.updateProjectionMatrix();
     // The sun (or the light banks) high over the near side, its shadow box over what is on show.
     this.sun.position.set(cx - 35, 80, cz + 45);

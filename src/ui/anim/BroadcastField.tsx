@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
+import { withBetween, worthReplay } from "./between";
 import type { Track } from "./book";
 import type { Model3D } from "./Players3D";
 import { BroadcastStage, type Setting } from "./broadcast/BroadcastStage";
@@ -25,7 +26,9 @@ interface Props {
  * The broadcast view of the field: the play in 3D in the home club's building, from the press box. Names ride
  * over the men on the ball, as on the field view; the call on a flag or a kick shows over the top.
  */
-export function BroadcastField({ model, setting, teams, offenseHome, track, ball, toGain, playing, speed, onEnd, onFail }: Props) {
+export function BroadcastField({ model, setting, teams, offenseHome, track: play, ball, toGain, playing, speed, onEnd, onFail }: Props) {
+  // The play with the huddle and the walk to the line before it, and the drift back after the whistle.
+  const track = useMemo(() => (play ? withBetween(play) : null), [play]);
   const gl = useRef<HTMLCanvasElement>(null);
   const over = useRef<HTMLCanvasElement>(null);
   const stage = useRef<BroadcastStage | null>(null);
@@ -91,16 +94,55 @@ export function BroadcastField({ model, setting, teams, offenseHome, track, ball
       }
     };
     if (playing && track) {
-      let raf = 0, last = performance.now(), s = 0, ended = false;
+      // A big play is shown again from the end zone, slowed down, between two wipes in the offense's colors.
+      const replay = worthReplay(track);
+      const from = Math.max(0, ((track.snapAt ?? 0) - 10) / track.rate), to = ((track.playEnd ?? 0) + 6) / track.rate;
+      const colors = offenseHome ? setting.homeColors : setting.awayColors;
+      const wipe = (k: number) => {
+        // A slanted band that sweeps across the screen, covering all of it at k = 0.5, when the cut happens.
+        const w = glc.clientWidth, h = glc.clientHeight, x = k * w * 2.7;
+        g.save();
+        g.beginPath(); g.moveTo(x - w * 1.2, 0); g.lineTo(x, 0); g.lineTo(x - w * 0.25, h); g.lineTo(x - w * 1.45, h); g.closePath();
+        g.fillStyle = colors[0]; g.fill();
+        g.lineWidth = 6; g.strokeStyle = colors[1]; g.stroke();
+        g.restore();
+      };
+      const tag = () => {
+        g.save();
+        g.font = "800 13px system-ui, sans-serif"; g.textBaseline = "middle"; g.textAlign = "left";
+        g.fillStyle = "rgb(10 10 14 / 0.85)"; g.beginPath(); g.roundRect(10, glc.clientHeight - 34, 84, 24, 4); g.fill();
+        g.fillStyle = colors[0]; g.fillRect(10, glc.clientHeight - 34, 6, 24);
+        g.fillStyle = "#fff"; g.fillText("REPLAY", 24, glc.clientHeight - 21.5);
+        g.restore();
+      };
+      const WIPE = 0.45, SLOW = 0.6;
+      let raf = 0, last = performance.now(), s = 0, r = -1, ended = false;
+      const finish = () => { st.replay = false; if (!ended) { ended = true; done.current(); } };
       const tick = (now: number) => {
-        s += Math.min(0.1, (now - last) / 1000) * rate.current;
+        const dt = Math.min(0.1, (now - last) / 1000) * rate.current;
         last = now;
-        draw(Math.min(track.dur, s));
-        if (s >= track.dur) { if (!ended) { ended = true; done.current(); } return; }
+        if (r < 0) {
+          s += dt;
+          draw(Math.min(track.dur, s));
+          if (s >= track.dur) {
+            if (!replay) return finish();
+            r = 0;
+          }
+          if (s > track.dur - WIPE && replay) wipe(Math.min(1, (s - (track.dur - WIPE)) / WIPE) * 0.5);
+        } else {
+          r += dt;
+          const len = (to - from) / SLOW;
+          st.replay = r < len;
+          draw(Math.min(to, from + r * SLOW));
+          if (r < len) tag();
+          if (r < WIPE / 2) wipe(0.5 + r / WIPE);
+          else if (r > len - WIPE / 2) wipe(Math.min(1, (r - (len - WIPE / 2)) / WIPE));
+          if (r >= len + WIPE / 2) { draw(track.dur); return finish(); }
+        }
         raf = requestAnimationFrame(tick);
       };
       raf = requestAnimationFrame(tick);
-      return () => cancelAnimationFrame(raf);
+      return () => { cancelAnimationFrame(raf); st.replay = false; };
     }
     const paint = () => draw(0);
     paint();

@@ -28,17 +28,23 @@ const rnd = (i: number, k: number) => {
 
 export function buildCrowd(bowl: Bowl, home: [string, string], away: [string, string], fill: number): THREE.InstancedMesh {
   const plain = ["#f2f2f0", "#2b2d31", "#5b6b84", "#8a8f96", "#3e4a3c", "#a8432f"];
-  const spots: { at: THREE.Vector3; color: THREE.Color }[] = [];
+  const spots: { at: THREE.Vector3; color: THREE.Color; keep: number }[] = [];
+  let top = 1;
+  for (const s of bowl.seats) top = Math.max(top, s.at.y);
   bowl.seats.forEach((s, i) => {
     // Each Lab sample stands for a few seats along its row.
     for (let k = 0; k < 3; k++) {
-      if (rnd(i, k) > fill) continue;
       const r = rnd(i, k + 7);
       const hex = r < 0.5 ? home[0] : r < 0.66 ? home[1] : r < 0.76 ? away[0] : plain[Math.floor(rnd(i, k + 3) * plain.length)];
       const along = new THREE.Vector3(-s.at.z, 0, s.at.x).normalize().multiplyScalar((k - 1) * 0.42);
-      spots.push({ at: s.at.clone().add(along), color: new THREE.Color(hex) });
+      // Who stays home when the house isn't full: the upper rows and the end zones empty out first.
+      const end = Math.min(1, Math.abs(s.at.x) / 90);
+      spots.push({ at: s.at.clone().add(along), color: new THREE.Color(hex), keep: rnd(i, k) * 0.55 + (s.at.y / top) * 0.3 + end * 0.15 });
     }
   });
+  // Exactly the share of seats the crowd fills, the best ones taken first.
+  spots.sort((a, b) => a.keep - b.keep);
+  spots.length = Math.round(spots.length * Math.max(0, Math.min(1, fill)));
   const geo = new THREE.PlaneGeometry(0.62, 1.0);
   geo.translate(0, 0.5, 0);
   const mat = new THREE.MeshStandardMaterial({ map: fanTexture(), alphaTest: 0.5, roughness: 0.9, side: THREE.DoubleSide });

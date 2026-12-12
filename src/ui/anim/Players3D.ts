@@ -162,7 +162,7 @@ export function plan(t: Track, i: number, seed: number, stretch = SIN): Plan {
   for (let f = 0; f < frames; f++) {
     const [vx, vy] = vel(f);
     const sp = Math.hypot(vx, vy);
-    if (sp > 0.6) started = true;
+    if (sp > 0.6 && f >= (t.snapAt ?? 0)) started = true;
     const code = t.act[i][f];
     let clip = "idle", stride = 0, back = false, rate = 1;
     const has = t.holder[f] === i;
@@ -173,7 +173,8 @@ export function plan(t: Track, i: number, seed: number, stretch = SIN): Plan {
       const prev = segs.at(-1);
       clip = prev && (prev.clip === "tackled" || prev.clip === "tackle" || prev.clip === "dive" || prev.clip === "prone") ? (f - prev.from > 16 ? "prone" : prev.clip)
         : carried ? "tackled" : sp > 3 ? "tackle" : "dive";
-    } else if (code === ACT.throw) clip = "throw";
+    } else if (code === ACT.huddle) clip = t.team[i] === 2 ? "hips" : t.team[i] === 1 ? "hips" : "ready";
+    else if (code === ACT.throw) clip = "throw";
     else if (code === ACT.kick) clip = group === "P" ? "punt" : "kick";
     else if (code === ACT.catch) clip = t.ball[f * 3 + 2] > 2.2 ? "highpoint" : "catch";
     else if (code === ACT.cheer) {
@@ -224,7 +225,7 @@ export function plan(t: Track, i: number, seed: number, stretch = SIN): Plan {
       }
     } else if (!started) {
       // Before the snap, everyone in his stance.
-      clip = t.team[i] === 2 ? "hips" : group === "QB" ? (Math.abs(p[0] - t.ball[0]) < 2.2 ? "under" : "gun")
+      clip = t.team[i] === 2 ? "hips" : group === "QB" ? (Math.abs(p[(t.snapAt ?? 0) * 2] - t.ball[(t.snapAt ?? 0) * 3]) < 2.2 ? "under" : "gun")
         : line || group === "OL" ? "stance3" : group === "WR" || group === "TE" ? "stance2" : group === "K" || group === "P" ? "idle" : "ready";
     } else clip = f > frames * 0.8 && hash(seed + i, 9) < 0.4 ? "hips" : "idle";
     // A defender at the ball while it is in the air gets a hand up to it.
