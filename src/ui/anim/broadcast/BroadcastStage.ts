@@ -57,7 +57,7 @@ export class BroadcastStage {
     const scene = this.scene;
     const pm = new THREE.PMREMGenerator(r);
     scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environmentIntensity = set.night ? 0.35 : 0.5;
+    scene.environmentIntensity = set.night ? 0.2 : 0.45;
     pm.dispose();
 
     // Sky, haze and light: an afternoon sun, night under the stadium lights, or a roof overhead.
@@ -75,16 +75,20 @@ export class BroadcastStage {
     scene.background = bg;
     scene.fog = new THREE.Fog(indoor ? 0x3b3f46 : set.night ? 0x1a2236 : 0xcfdde8, 220, 700);
 
-    scene.add(new THREE.HemisphereLight(indoor ? 0xf4f1ea : set.night ? 0xbfd0ff : 0xdfeaff, 0x3c4a2e, indoor ? 1.5 : set.night ? 0.8 : 1.1));
-    this.sun = new THREE.DirectionalLight(set.night || indoor ? 0xf3f6ff : 0xfff1dc, indoor ? 2.2 : set.night ? 2.6 : 3.2);
+    // The sky's share of the light is kept low enough that the sun (or the light banks) casts a real shadow; at
+    // night the stands fall away into the dark and the field shines under the lights.
+    scene.add(new THREE.HemisphereLight(indoor ? 0xf4f1ea : set.night ? 0x9fb4ff : 0xdfeaff, 0x3c4a2e, indoor ? 1.2 : set.night ? 0.4 : 0.8));
+    this.sun = new THREE.DirectionalLight(set.night || indoor ? 0xf3f6ff : 0xfff1dc, indoor ? 2.4 : set.night ? 3.0 : 3.6);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.03;
+    this.sun.shadow.radius = 3;
+    this.sun.shadow.intensity = 0.85;
     scene.add(this.sun, this.sun.target);
     if (set.night || indoor) {
       // A second bank of lights from across the field, softer, so nothing goes black on the far side.
-      const fill = new THREE.DirectionalLight(0xe8eeff, indoor ? 1.0 : 1.3);
+      const fill = new THREE.DirectionalLight(0xe8eeff, indoor ? 1.0 : 1.1);
       fill.position.set(-40, 90, -120);
       scene.add(fill);
     }
@@ -94,9 +98,13 @@ export class BroadcastStage {
     if (set.venue) {
       try {
         const bowl = buildBowl(set.venue.v, set.venue.c, set.homeName, set.homeColors);
+        // Under the lights the stands sit in shadow beside the bright field.
+        if (set.night && !indoor) bowl.group.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; m?.color?.multiplyScalar(0.6); });
         if (bowl.roof && !indoor) bowl.roof.visible = set.roof === "retractable" ? false : bowl.roof.visible;
         scene.add(bowl.group);
-        scene.add(buildCrowd(bowl, set.homeColors, set.awayColors, set.fill));
+        const crowd = buildCrowd(bowl, set.homeColors, set.awayColors, set.fill);
+        if (set.night && !indoor) (crowd.material as THREE.MeshStandardMaterial).color.multiplyScalar(0.6);
+        scene.add(crowd);
       } catch {
         // A building that won't draw leaves an open field: the game goes on.
       }
