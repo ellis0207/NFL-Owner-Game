@@ -10,10 +10,12 @@ import { onColor } from "./format";
 import { PlayLine } from "./GameFeed";
 import { animAssets, type AnimAssets } from "./anim/assets";
 import { FieldPlayers } from "./anim/FieldPlayers";
-import { playerModel, type Model3D } from "./anim/Players3D";
+import { hdModel, playerModel, type Model3D } from "./anim/Players3D";
+import { BroadcastField } from "./anim/BroadcastField";
+import type { Setting } from "./anim/broadcast/BroadcastStage";
 import { buildTrack } from "./anim/build";
 import type { Track } from "./anim/book";
-import { readPrefs } from "./prefs";
+import { readPrefs, writePrefs } from "./prefs";
 import { cue } from "./sound";
 
 const colorOf = (team: string): string => TEAM_COLORS[team]?.[0] ?? "#2b3a4a";
@@ -231,7 +233,7 @@ export function RunningBoxScore({ r, box, final, period, injuries }: { r: GameRe
  * now on the clock: the view can't run past it, and the rest arrives as the
  * clock moves on.
  */
-export function FollowGame({ r, log, box, onDone, limit, start, onClock }: { r: GameResult; log: GameLog; box?: FinalBox; onDone: () => void; limit?: number; start?: number; onClock?: (hours: number) => void }) {
+export function FollowGame({ r, log, box, onDone, limit, start, onClock, setting }: { r: GameResult; log: GameLog; box?: FinalBox; onDone: () => void; limit?: number; start?: number; onClock?: (hours: number) => void; setting?: Setting | null }) {
   const total = log.plays.length;
   const live = limit !== undefined && limit < total;
   const avail = live ? limit : total;
@@ -244,6 +246,16 @@ export function FollowGame({ r, log, box, onDone, limit, start, onClock }: { r: 
   const [moving, setMoving] = useState<number | null>(null);
   const [trying, setTrying] = useState<number | null>(null);
   const [speed, setSpeed] = useState(1);
+  // The broadcast view (3D, from the press box, in the home club's building): the owner's choice, kept in this browser.
+  const [broadcast, setBroadcast] = useState(() => readPrefs().broadcast);
+  const [hd, setHd] = useState<Model3D | null>(null);
+  useEffect(() => {
+    if (!broadcast || !setting || hd) return;
+    let open = true;
+    void hdModel().then((m) => { if (open) { setHd(m); if (!m) setBroadcast(false); } });
+    return () => { open = false; };
+  }, [broadcast, setting, hd]);
+  const toggleBroadcast = () => { const next = !broadcast; setBroadcast(next); writePrefs({ ...readPrefs(), broadcast: next }); };
   useEffect(() => {
     const still = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (!readPrefs().animate || still) return;
@@ -326,6 +338,8 @@ export function FollowGame({ r, log, box, onDone, limit, start, onClock }: { r: 
     setMoving(assets ? next : null);
   };
   const jump = (n: number) => { setTrying(null); setMoving(null); setAt(Math.min(avail, n)); };
+  // A play acted out to its end: a touchdown goes on to its try, anything else stops.
+  const ended = () => { if (whole?.then && trying !== at) setTrying(at); else { setTrying(null); setMoving(null); } };
   const stepNow = useRef(step);
   stepNow.current = step;
 
@@ -354,13 +368,18 @@ export function FollowGame({ r, log, box, onDone, limit, start, onClock }: { r: 
     <section className="cast">
       <div className="cast-main stack">
         <ScoreBug r={r} cast={cast} />
-        <div className="gridiron-wrap">
-          <Field r={r} cast={cast} players={!!stage} live={!!play} view={view} />
-          {assets && stage && (
-            <FieldPlayers assets={assets} model={model} teams={[ids[side], ids[1 - side]]} offenseHome={side === 1} view={view ?? [0, W]}
-              follow={follow} home={fieldView} track={stage.track} playing={!!play} speed={speed} onEnd={() => { if (whole?.then && trying !== at) setTrying(at); else { setTrying(null); setMoving(null); } }} />
-          )}
-        </div>
+        {broadcast && hd && setting && assets ? (
+          <BroadcastField model={hd} setting={setting} teams={[ids[side], ids[1 - side]]} offenseHome={side === 1} track={stage?.track ?? null}
+            ball={cast.ball} playing={!!play} speed={speed} onEnd={ended} />
+        ) : (
+          <div className="gridiron-wrap">
+            <Field r={r} cast={cast} players={!!stage} live={!!play} view={view} />
+            {assets && stage && (
+              <FieldPlayers assets={assets} model={model} teams={[ids[side], ids[1 - side]]} offenseHome={side === 1} view={view ?? [0, W]}
+                follow={follow} home={fieldView} track={stage.track} playing={!!play} speed={speed} onEnd={ended} />
+            )}
+          </div>
+        )}
         {wp !== null && (
           <div className="cast-wp" role="img" aria-label={`Win probability: ${r.away} ${Math.round((1 - wp) * 100)}%, ${r.home} ${Math.round(wp * 100)}%`}>
             <span className="num">{r.away} {Math.round((1 - wp) * 100)}%</span>
@@ -391,6 +410,7 @@ export function FollowGame({ r, log, box, onDone, limit, start, onClock }: { r: 
             <button className="btn primary" onClick={() => onClock(0.25)} title="Moves the clock 15 minutes: about a dozen plays.">Watch 15 minutes</button>
             <button className="btn" onClick={() => onClock(1)} title="Moves the clock an hour: about a quarter.">Watch an hour</button>
           </>}
+          {assets && setting && <button className="btn" aria-pressed={broadcast} onClick={toggleBroadcast} title="The play in 3D from the press box, in the home club's building.">{broadcast ? "Classic view" : "Try the new view"}</button>}
           {assets && <button className="btn" onClick={() => setSpeed(speed === 1 ? 2 : speed === 2 ? 4 : 1)} aria-label={`Animation speed ${speed}x; press to change`}>Speed {speed}x</button>}
           {over && !play && <button className="btn primary" onClick={onDone}>Box score</button>}
         </div>

@@ -9,6 +9,8 @@ python3 pipeline/anim/render_sprites.py /tmp/frames skill line
 python3 pipeline/anim/pack_atlas.py /tmp/frames assets/anim skill line
 python3 pipeline/anim/export_plays.py assets/anim [--save plays.blend]
 python3 pipeline/anim/export_glb.py assets/anim [--save player.blend] [--preview /tmp/prev run tackle]
+sh pipeline/anim/fetch_makehuman.sh /tmp/mh                           # MakeHuman's CC0 body, targets and rig weights
+python3 pipeline/anim/export_glb.py assets/anim --hd /tmp/mh/makehuman/data   # the broadcast player, player-hd.json
 npx vitest run tests/anim.test.ts           # size budget and that every play has what it needs
 ```
 
@@ -42,6 +44,14 @@ the sprites below when it doesn't:
   handoff paths. The game (`src/ui/anim/build.ts`) puts the plays together
   from those pieces. `--save` keeps the scene so a path can be reshaped by
   hand and exported again.
+
+- `player_hd.py` builds the broadcast view's player: MakeHuman's base mesh
+  (CC0) shaped as a young, muscular man by its macro targets, its default
+  rig's weights folded onto our skeleton, the limbs posed straight down to
+  our rest pose and our bones moved onto its joints, so `moves3d.py` drives it
+  unchanged. Shoulder pads push the shirt out to a boxy shell, the hems are
+  cut straight round, the feet become shoes; the helmet has a visor and a
+  fuller facemask. Only the head, which helmets hide, is decimated.
 
 Everything here is made up for the game: generic figures in club colors and
 generic plays. No logos.

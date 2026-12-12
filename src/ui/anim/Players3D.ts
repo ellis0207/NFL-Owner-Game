@@ -26,15 +26,25 @@ const UP = 11;
 
 export interface Model3D { scene: THREE.Object3D; clips: Map<string, THREE.AnimationClip>; ball: THREE.Object3D }
 
-let loading: Promise<Model3D | null> | null = null;
+const loading = new Map<string, Promise<Model3D | null>>();
 
 /** The Blender model, fetched once. Null when it can't be had or the browser has no WebGL. */
 export function playerModel(): Promise<Model3D | null> {
-  return (loading ??= (async () => {
+  return loadModel("anim/player3d.json");
+}
+
+/** The broadcast player (pipeline/anim/player_hd.py): MakeHuman's body under pads and uniform, on the same skeleton and moves. */
+export function hdModel(): Promise<Model3D | null> {
+  return loadModel("anim/player-hd.json");
+}
+
+function loadModel(url: string): Promise<Model3D | null> {
+  let p = loading.get(url);
+  if (!p) loading.set(url, (p = (async () => {
     try {
       const probe = document.createElement("canvas");
       if (!probe.getContext("webgl2") && !probe.getContext("webgl")) return null;
-      const res = await fetch("anim/player3d.json");
+      const res = await fetch(url);
       if (!res.ok) return null;
       const gltf = await new GLTFLoader().parseAsync(await res.arrayBuffer(), "");
       const ball = gltf.scene.getObjectByName("football");
@@ -47,7 +57,8 @@ export function playerModel(): Promise<Model3D | null> {
     } catch {
       return null;
     }
-  })());
+  })()));
+  return p;
 }
 
 // ---- What each player is doing, frame by frame ----
@@ -58,20 +69,20 @@ interface Seg { from: number; clip: string; stride: number; back: boolean; start
 const STRIDE: Record<string, number> = { walk: 1.5, jog: 2.5, run: 3.7, sprint: 4.4, carry: 3.7, backpedal: 1.7, shuffle: 1.4 };
 const LOOPS = new Set(["idle", "walk", "jog", "run", "sprint", "carry", "backpedal", "shuffle", "passset", "block", "rush", "stance3", "stance2", "ready", "under", "gun", "hold", "hips", "prone", "supine", "dance", "flex", "cheer", "ref_incomplete"]);
 
-function hash(i: number, k: number): number {
+export function hash(i: number, k: number): number {
   let h = (Math.imul(i + 11, 2654435761) ^ Math.imul(k + 3, 40503)) >>> 0;
   h ^= h >>> 15; h = Math.imul(h, 2246822519) >>> 0;
   return ((h ^ (h >>> 13)) >>> 8) / 16777216;
 }
 
 /** Heading on the drawing's ground for a move of (dx, dy) field yards. */
-const headingOf = (dx: number, dy: number) => Math.atan2(dy / SIN, dx);
+const headingOf = (dx: number, dy: number, stretch = SIN) => Math.atan2(dy / stretch, dx);
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export interface Plan { segs: Seg[]; at: Int16Array; heading: Float32Array }
 
 /** Works out, for one player, which move he is in each frame and which way he faces. */
-export function plan(t: Track, i: number, seed: number): Plan {
+export function plan(t: Track, i: number, seed: number, stretch = SIN): Plan {
   const p = t.pos[i], frames = p.length / 2, last = frames - 1;
   const group = t.group?.[i] ?? "";
   const vel = (f: number): [number, number] => {
@@ -88,8 +99,8 @@ export function plan(t: Track, i: number, seed: number): Plan {
     const [vx, vy] = vel(f);
     const sp = Math.hypot(vx, vy);
     const fc = t.face[i][f];
-    if (fc >= 0) want[f] = headingOf(Math.cos(fc * Math.PI / 4), Math.sin(fc * Math.PI / 4));
-    else if (sp > 0.9) want[f] = headingOf(vx, vy);
+    if (fc >= 0) want[f] = headingOf(Math.cos(fc * Math.PI / 4), Math.sin(fc * Math.PI / 4), stretch);
+    else if (sp > 0.9) want[f] = headingOf(vx, vy, stretch);
     else want[f] = f ? want[f - 1] : h;
   }
   for (let f = 0; f < frames; f++) {
@@ -133,10 +144,10 @@ export function plan(t: Track, i: number, seed: number): Plan {
     else if (code === ACT.toss) clip = "ref_flag";
     else if (code === ACT.set && sp <= 1.2) clip = line ? "stance3" : "ready";
     else if (code === ACT.block && sp <= 3.5) {
-      const rel = Math.abs(wrap(headingOf(vx, vy) - heading[f]));
+      const rel = Math.abs(wrap(headingOf(vx, vy, stretch) - heading[f]));
       clip = sp > 0.8 && rel > 2 && t.team[i] === 0 ? "passset" : t.team[i] === 1 && line ? "rush" : "block";
     } else if (sp > 0.6) {
-      const rel = wrap(headingOf(vx, vy) - heading[f]);
+      const rel = wrap(headingOf(vx, vy, stretch) - heading[f]);
       if (Math.abs(rel) > 2.1 && sp < 6.5) { clip = "backpedal"; stride = STRIDE.backpedal; }
       else if (Math.abs(rel) > 0.9 && sp < 5) { clip = "shuffle"; stride = STRIDE.shuffle; back = rel < 0; }
       else {
@@ -186,8 +197,8 @@ function teamKit(colors: [string, string], home: boolean): Kit {
   set("jersey", jersey); set("pants", pants); set("socks", home ? c0 : c1 === "#ffffff" ? c0 : c1);
   set("sleeve", home ? (light(c0) ? "#1d1f22" : c0) : "#f4f4f4"); set("glove", light(c1) ? c1 : "#ececec");
   set("shoe", home ? "#16181b" : "#f2f2f2"); set("helmet", shell); set("stripe", light(shell) ? c0 : "#f4f4f4");
-  set("mask", light(shell) ? c0 : "#9aa0a6"); set("face", "#14110f");
-  for (const hide of ["cap", "head"]) { kit[hide] = std("#000", hide); kit[hide].visible = false; }
+  set("mask", light(shell) ? c0 : "#9aa0a6"); set("face", "#14110f"); set("neck", "#1e1c1b");
+  for (const hide of ["cap", "head", "visor", "novisor"]) { kit[hide] = std("#000", hide); kit[hide].visible = false; }
   return kit;
 }
 
@@ -201,8 +212,41 @@ function officialKit(chief: boolean, skin: string): Kit {
       .replace("#include <color_fragment>", "#include <color_fragment>\nfloat a = atan(vRest.z, vRest.x) * 7.0 / 3.14159;\ndiffuseColor.rgb *= mix(0.06, 1.0, step(0.5, fract(a)));");
   };
   const kit: Kit = { jersey: stripes, sleeve: stripes, pants: std("#121314", "pants"), socks: std("#121314", "socks"), shoe: std("#0d0d0d", "shoe"),
-    glove: std(skin, "glove"), head: std(skin, "head"), cap: std(chief ? "#f6f6f6" : "#141414", "cap") };
-  for (const hide of ["helmet", "stripe", "mask", "face", "num"]) { kit[hide] = std("#000", hide); kit[hide].visible = false; }
+    glove: std(skin, "glove"), head: std(skin, "head"), neck: std(skin, "neck"), cap: std(chief ? "#f6f6f6" : "#141414", "cap") };
+  for (const hide of ["helmet", "stripe", "mask", "face", "num", "visor", "novisor"]) { kit[hide] = std("#000", hide); kit[hide].visible = false; }
+  return kit;
+}
+
+/**
+ * The broadcast uniform: the classic kit's colors on cloth and a lacquered helmet, a stripe down each leg of the
+ * pants, a dark neck roll, and a tinted visor for the men who wear one. Positions in the shaders are the model's
+ * rest pose in metres (glTF axes: y up, x forward, z to the right).
+ */
+function hdKit(colors: [string, string], home: boolean): Kit {
+  const kit = teamKit(colors, home);
+  const [c0, c1] = colors;
+  const pantsColor = (kit.pants as THREE.MeshStandardMaterial).color.clone();
+  const trim = new THREE.Color(home ? (light(c1) ? c0 : c1) : c0);
+  if (trim.equals(pantsColor)) trim.set(light(c0) ? "#1a1a1a" : "#f4f4f4");
+  const pants = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.72 });
+  pants.onBeforeCompile = (shader) => {
+    shader.uniforms.uTrim = { value: trim };
+    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vRest;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRest = position;");
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vRest;\nuniform vec3 uTrim;")
+      .replace("#include <color_fragment>", "#include <color_fragment>\nfloat seam = step(abs(vRest.x + 0.006), 0.017) * step(0.135, abs(vRest.z));\ndiffuseColor.rgb = mix(diffuseColor.rgb, uTrim, seam);");
+  };
+  pants.customProgramCacheKey = () => "hd-pants";
+  kit.pants = pants;
+  const shell = (kit.helmet as THREE.MeshStandardMaterial).color.clone();
+  kit.helmet = new THREE.MeshPhysicalMaterial({ color: shell, roughness: 0.32, metalness: 0.08, clearcoat: 1, clearcoatRoughness: 0.12 });
+  kit.stripe = new THREE.MeshPhysicalMaterial({ color: (kit.stripe as THREE.MeshStandardMaterial).color.clone(), roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.12 });
+  kit.mask = new THREE.MeshStandardMaterial({ color: (kit.mask as THREE.MeshStandardMaterial).color.clone(), roughness: 0.35, metalness: 0.35 });
+  kit.jersey = new THREE.MeshStandardMaterial({ color: (kit.jersey as THREE.MeshStandardMaterial).color.clone(), roughness: 0.66 });
+  kit.neck = std("#1e1c1b", "neck");
+  kit.visor = new THREE.MeshPhysicalMaterial({ color: "#0a0c10", roughness: 0.06, metalness: 0.6, clearcoat: 1 });
+  kit.novisor = std("#000", "visor");
+  kit.novisor.visible = false;
   return kit;
 }
 
@@ -223,7 +267,19 @@ function numberMaterial(n: number | null, fill: string, edge: string): THREE.Mat
   return new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.35, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, visible: n !== null });
 }
 
-// ---- The stage ----
+// ---- The players on any stage ----
+
+/** How a stage measures the field: where a spot (yards from the away goal line, yards across) stands, a metre of the model, a yard up, and how much the ground is stretched toward the camera. */
+export interface World {
+  at: (x: number, y: number) => [number, number];
+  fig: number;
+  up: number;
+  stretch: number;
+  /** The ball drawn this much larger than life. */
+  ballSize: number;
+  /** The broadcast player: dress each man for the close-up (visor or not, undershirt, stripes). */
+  hd?: boolean;
+}
 
 interface Figure {
   root: THREE.Group;
@@ -236,39 +292,17 @@ interface Figure {
   num: THREE.Material | null;
 }
 
-/** One WebGL view of the players and ball, laid over the field drawing. */
-export class Stage3D {
-  readonly renderer: THREE.WebGLRenderer;
-  private scene = new THREE.Scene();
-  private camera = new THREE.OrthographicCamera(0, 1, 0, -1, -4000, 4000);
-  private sun = new THREE.DirectionalLight(0xffffff, 3.1);
+/** Every man in a play and the ball, posed for any moment of it on a scene that some stage owns. */
+export class Squad {
   private figs: Figure[] = [];
-  private ball: THREE.Object3D;
+  readonly ball: THREE.Object3D;
   private track: Track | null = null;
   private kits = new Map<string, Kit>();
   private spinAt = 0;
 
-  constructor(canvas: HTMLCanvasElement, private model: Model3D) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, premultipliedAlpha: true });
-    this.renderer.setClearColor(0x000000, 0);
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.camera.position.set(0, 2000 * SIN, 2000 * COS);
-    this.camera.up.set(0, 1, 0);
-    this.camera.lookAt(0, 0, 0);
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x4c6b3c, 1.15));
-    this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
-    this.sun.shadow.bias = -0.0008;
-    this.scene.add(this.sun, this.sun.target);
-    // The grass only catches the shadows; the field drawing underneath is the grass.
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1400), new THREE.ShadowMaterial({ opacity: 0.3 }));
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.set(600, 0, MID / SIN);
-    ground.receiveShadow = true;
-    this.scene.add(ground);
+  constructor(private scene: THREE.Scene, private model: Model3D, private world: World) {
     this.ball = model.ball.clone();
-    this.ball.scale.setScalar(FIG * 1.6);
+    this.ball.scale.setScalar(world.fig * world.ballSize);
     this.ball.traverse((o) => {
       const m = o as THREE.Mesh;
       if (m.isMesh) {
@@ -277,7 +311,7 @@ export class Stage3D {
         m.material = std(name === "lace" ? "#f4f1ea" : "#6b3412", "ball");
       }
     });
-    this.scene.add(this.ball);
+    scene.add(this.ball);
   }
 
   private kit(key: string, make: () => Kit): Kit {
@@ -286,20 +320,24 @@ export class Stage3D {
     return k;
   }
 
+  get playing(): Track | null { return this.track; }
+
   /** Puts a play's players on the stage, dressed for their clubs. */
   setTrack(track: Track, teams: [string, string], offenseHome: boolean, seed: number): void {
     this.track = track;
     for (const f of this.figs) { this.scene.remove(f.root); f.mixer.stopAllAction(); (f.num as THREE.MeshStandardMaterial | null)?.map?.dispose(); f.num?.dispose(); }
     this.figs = [];
+    const W = this.world;
     const colors = (team: string): [string, string] => TEAM_COLORS[team] ?? ["#2b3a4a", "#9aa5b1"];
     track.pos.forEach((_, i) => {
       const team = track.team[i];
       const home = team === 0 ? offenseHome : !offenseHome;
       const club = team === 2 ? "" : teams[team as 0 | 1];
       const slot = track.slot[i];
+      const skin = SKIN[Math.floor(hash(seed, i) * SKIN.length)];
       const kit = team === 2
-        ? this.kit(`ref|${track.group?.[i] === "REF" && i === track.pos.length - 1}|${Math.floor(hash(seed, i) * SKIN.length)}`, () => officialKit(i === track.pos.length - 1, SKIN[Math.floor(hash(seed, i) * SKIN.length)]))
-        : this.kit(`${club}|${home}`, () => teamKit(colors(club), home));
+        ? this.kit(`ref|${i === track.pos.length - 1}|${skin}|${W.hd ? 1 : 0}`, () => officialKit(i === track.pos.length - 1, skin))
+        : this.kit(`${club}|${home}|${W.hd ? 1 : 0}`, () => (W.hd ? hdKit : teamKit)(colors(club), home));
       const model = SkeletonUtils.clone(this.model.scene);
       let num: THREE.Material | null = null;
       if (team !== 2) {
@@ -308,25 +346,29 @@ export class Stage3D {
         const edge = home ? cl[1] : light(cl[1]) ? cl[0] : cl[1];
         num = numberMaterial(slot?.number ?? null, fill, edge);
       }
+      // About a third of players wear a tinted visor; the rest show the dark of the helmet's face opening.
+      const visor = team !== 2 && hash(slot?.number ?? i, 31 + (slot?.id ? slot.id.length : 0)) < 0.35;
       model.traverse((o) => {
         const m = o as THREE.SkinnedMesh;
         if (!m.isMesh) return;
         m.castShadow = true;
+        m.receiveShadow = !!W.hd;
         m.frustumCulled = false;
-        const mats = (Array.isArray(m.material) ? m.material : [m.material]).map((x) => (x.name === "num" ? num ?? kit.num : kit[x.name] ?? x));
+        const mats = (Array.isArray(m.material) ? m.material : [m.material]).map((x) =>
+          x.name === "num" ? num ?? kit.num : x.name === "visor" ? (visor ? kit.visor : kit.novisor) ?? x : kit[x.name] ?? x);
         m.material = mats.length === 1 ? mats[0] : mats;
       });
       // A build from the man's real height and weight; linemen without a name are drawn big.
       const p = slot?.id ? PLAYER_BY_ID[slot.id] : undefined;
-      const tall = p?.heightIn ? p.heightIn / 74 : 1;
+      const tall = p?.heightIn ? p.heightIn / (W.hd ? 74 : 74) : 1;
       const wide = p?.weightLb ? Math.max(0.86, Math.min(1.32, Math.sqrt(p.weightLb / (225 * tall)))) : track.body[i] === "line" ? 1.22 : 1;
-      model.scale.set(FIG * tall * (0.75 + wide * 0.25), FIG * tall, FIG * tall * wide);
+      model.scale.set(W.fig * tall * (0.75 + wide * 0.25), W.fig * tall, W.fig * tall * wide);
       const root = new THREE.Group();
       root.add(model);
       this.scene.add(root);
       const mixer = new THREE.AnimationMixer(model);
       this.figs.push({
-        root, model, mixer, actions: new Map(), num, plan: plan(track, i, seed),
+        root, model, mixer, actions: new Map(), num, plan: plan(track, i, seed, W.stretch),
         hand: model.getObjectByName("hand.R") ?? model, head: model.getObjectByName("head") ?? model,
       });
     });
@@ -345,7 +387,7 @@ export class Stage3D {
     return a;
   }
 
-  private clipTime(_fig: Figure, seg: Seg, s: number, dist: number): number {
+  private clipTime(seg: Seg, s: number, dist: number): number {
     const clip = this.model.clips.get(seg.clip);
     if (!clip) return 0;
     const dur = clip.duration;
@@ -357,10 +399,131 @@ export class Stage3D {
     return seg.loop ? el % dur : Math.min(dur - 1e-3, el);
   }
 
-  /** The part of the field drawing on show (left, top, width, height) on a canvas of this many CSS pixels, at second `s` of the play. */
-  draw(s: number, [left, top, width, height]: [number, number, number, number], cssW: number, cssH: number, dpr: number): void {
+  /** Every man and the ball as they are at second `s` of the play. */
+  pose(s: number): void {
     const t = this.track;
     if (!t) return;
+    const W = this.world;
+    const last = t.pos[0].length / 2 - 1;
+    const fs = Math.max(0, Math.min(last, s * t.rate));
+    const f = Math.min(last, Math.floor(fs)), g = Math.min(last, f + 1), kf = fs - f;
+    this.figs.forEach((fig, i) => {
+      const p = t.pos[i];
+      const x = p[f * 2] + (p[g * 2] - p[f * 2]) * kf, y = p[f * 2 + 1] + (p[g * 2 + 1] - p[f * 2 + 1]) * kf;
+      const [X, Z] = W.at(x, y);
+      fig.root.position.set(X, 0, Z);
+      const h0 = fig.plan.heading[f], h1 = fig.plan.heading[g];
+      fig.root.rotation.y = h0 + wrap(h1 - h0) * kf;
+      const dist = t.dist[i][f] + (t.dist[i][g] - t.dist[i][f]) * kf;
+      const idx = fig.plan.at[f];
+      const seg = fig.plan.segs[idx], prev = idx > 0 ? fig.plan.segs[idx - 1] : null;
+      // A new move blends in over a moment from the one before.
+      const w = prev ? Math.min(1, (s - seg.start) / 0.16) : 1;
+      for (const a of fig.actions.values()) a.enabled = false;
+      const cur = this.action(fig, seg.clip);
+      if (cur) { cur.enabled = true; cur.setEffectiveWeight(w); cur.time = this.clipTime(seg, s, dist); }
+      if (prev && w < 1 && prev.clip !== seg.clip) {
+        const pa = this.action(fig, prev.clip);
+        if (pa) { pa.enabled = true; pa.setEffectiveWeight(1 - w); pa.time = this.clipTime(prev, s, dist); }
+      }
+      fig.mixer.update(0);
+    });
+    this.scene.updateMatrixWorld();
+
+    // The ball: in a hand when someone has it, otherwise where the track puts it, spiraling or tumbling.
+    const b = t.ball;
+    const bx = b[f * 3] + (b[g * 3] - b[f * 3]) * kf, by = b[f * 3 + 1] + (b[g * 3 + 1] - b[f * 3 + 1]) * kf, bh = b[f * 3 + 2] + (b[g * 3 + 2] - b[f * 3 + 2]) * kf;
+    const who = t.holder[f];
+    const r = W.fig * 0.09 * W.ballSize / 1.6;
+    if (who >= 0 && this.figs[who]) {
+      const hand = this.figs[who].hand;
+      hand.getWorldPosition(this.ball.position);
+      hand.getWorldQuaternion(this.ball.quaternion);
+      this.ball.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2));
+      this.ball.translateY(-W.fig * 0.04);
+    } else {
+      const [X, Z] = W.at(bx, by);
+      this.ball.position.set(X, Math.max(r, bh * W.up + r), Z);
+      const a = Math.max(0, f - 1), c = Math.min(last, f + 1);
+      const [ax, az] = W.at(b[a * 3], b[a * 3 + 1]), [cx, cz] = W.at(b[c * 3], b[c * 3 + 1]);
+      const dx = cx - ax, dz = cz - az, dy = (b[c * 3 + 2] - b[a * 3 + 2]) * W.up;
+      const moving = Math.hypot(dx, dz, dy) > W.up * 0.05;
+      if (moving) {
+        const dir = new THREE.Vector3(dx, dy, dz).normalize();
+        this.ball.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir);
+        const tumble = t.tumble && f >= t.tumble[0] && f <= t.tumble[1];
+        // A spiral turns about the ball's length; a kick tumbles end over end.
+        this.ball.rotateOnAxis(tumble ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0), s * (tumble ? 11 : 26));
+        this.spinAt = s;
+      } else if (bh < 0.2) {
+        // At rest it lies on its side.
+        this.ball.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.4 + this.spinAt);
+      }
+    }
+  }
+
+  /** A player's helmet in the scene's own space. */
+  head(i: number): THREE.Vector3 | null {
+    const fig = this.figs[i];
+    return fig ? fig.head.getWorldPosition(new THREE.Vector3()) : null;
+  }
+
+  /** Whether a player is on the ground at second s. */
+  down(i: number, s: number): boolean {
+    const fig = this.figs[i], t = this.track;
+    if (!fig || !t) return false;
+    const f = Math.min(t.pos[0].length / 2 - 1, Math.max(0, Math.floor(s * t.rate)));
+    const c = fig.plan.segs[fig.plan.at[f]].clip;
+    return c === "prone" || c === "tackled" || c === "tackle" || c === "dive";
+  }
+
+  dispose(): void {
+    for (const f of this.figs) { this.scene.remove(f.root); (f.num as THREE.MeshStandardMaterial | null)?.map?.dispose(); f.num?.dispose(); }
+    for (const kit of this.kits.values()) for (const m of Object.values(kit)) m.dispose();
+    this.figs = [];
+  }
+}
+
+// ---- The stage over the field drawing ----
+
+/** One WebGL view of the players and ball, laid over the field drawing. */
+export class Stage3D {
+  readonly renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera = new THREE.OrthographicCamera(0, 1, 0, -1, -4000, 4000);
+  private sun = new THREE.DirectionalLight(0xffffff, 3.1);
+  private squad: Squad;
+
+  constructor(canvas: HTMLCanvasElement, model: Model3D) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, premultipliedAlpha: true });
+    this.renderer.setClearColor(0x000000, 0);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.camera.position.set(0, 2000 * SIN, 2000 * COS);
+    this.camera.up.set(0, 1, 0);
+    this.camera.lookAt(0, 0, 0);
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x4c6b3c, 1.15));
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.bias = -0.0008;
+    this.scene.add(this.sun, this.sun.target);
+    // The grass only catches the shadows; the field drawing underneath is the grass.
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1400), new THREE.ShadowMaterial({ opacity: 0.3 }));
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.set(600, 0, MID / SIN);
+    ground.receiveShadow = true;
+    this.scene.add(ground);
+    this.squad = new Squad(this.scene, model, { at: (x, y) => [100 + x * 10, (MID - y * 10) / SIN], fig: FIG, up: UP, stretch: SIN, ballSize: 1.6 });
+  }
+
+  /** Puts a play's players on the stage, dressed for their clubs. */
+  setTrack(track: Track, teams: [string, string], offenseHome: boolean, seed: number): void {
+    this.squad.setTrack(track, teams, offenseHome, seed);
+  }
+
+  /** The part of the field drawing on show (left, top, width, height) on a canvas of this many CSS pixels, at second `s` of the play. */
+  draw(s: number, [left, top, width, height]: [number, number, number, number], cssW: number, cssH: number, dpr: number): void {
+    if (!this.squad.playing) return;
     const r = this.renderer;
     if (r.getPixelRatio() !== dpr) r.setPixelRatio(dpr);
     const size = r.getSize(new THREE.Vector2());
@@ -379,82 +542,23 @@ export class Stage3D {
     const sc = this.sun.shadow.camera;
     sc.left = -vw * 0.75; sc.right = vw * 0.75; sc.top = 520; sc.bottom = -520; sc.near = 1; sc.far = 2000;
     sc.updateProjectionMatrix();
-
-    const last = t.pos[0].length / 2 - 1;
-    const fs = Math.max(0, Math.min(last, s * t.rate));
-    const f = Math.min(last, Math.floor(fs)), g = Math.min(last, f + 1), kf = fs - f;
-    this.figs.forEach((fig, i) => {
-      const p = t.pos[i];
-      const x = p[f * 2] + (p[g * 2] - p[f * 2]) * kf, y = p[f * 2 + 1] + (p[g * 2 + 1] - p[f * 2 + 1]) * kf;
-      fig.root.position.set(100 + x * 10, 0, (MID - y * 10) / SIN);
-      const h0 = fig.plan.heading[f], h1 = fig.plan.heading[g];
-      fig.root.rotation.y = h0 + wrap(h1 - h0) * kf;
-      const dist = t.dist[i][f] + (t.dist[i][g] - t.dist[i][f]) * kf;
-      const idx = fig.plan.at[f];
-      const seg = fig.plan.segs[idx], prev = idx > 0 ? fig.plan.segs[idx - 1] : null;
-      // A new move blends in over a moment from the one before.
-      const w = prev ? Math.min(1, (s - seg.start) / 0.16) : 1;
-      for (const a of fig.actions.values()) a.enabled = false;
-      const cur = this.action(fig, seg.clip);
-      if (cur) { cur.enabled = true; cur.setEffectiveWeight(w); cur.time = this.clipTime(fig, seg, s, dist); }
-      if (prev && w < 1 && prev.clip !== seg.clip) {
-        const pa = this.action(fig, prev.clip);
-        if (pa) { pa.enabled = true; pa.setEffectiveWeight(1 - w); pa.time = this.clipTime(fig, prev, s, dist); }
-      }
-      fig.mixer.update(0);
-    });
-    this.scene.updateMatrixWorld();
-
-    // The ball: in a hand when someone has it, otherwise where the track puts it, spiraling or tumbling.
-    const b = t.ball;
-    const bx = b[f * 3] + (b[g * 3] - b[f * 3]) * kf, by = b[f * 3 + 1] + (b[g * 3 + 1] - b[f * 3 + 1]) * kf, bh = b[f * 3 + 2] + (b[g * 3 + 2] - b[f * 3 + 2]) * kf;
-    const who = t.holder[f];
-    if (who >= 0 && this.figs[who]) {
-      const hand = this.figs[who].hand;
-      hand.getWorldPosition(this.ball.position);
-      hand.getWorldQuaternion(this.ball.quaternion);
-      this.ball.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2));
-      this.ball.translateY(-FIG * 0.04);
-    } else {
-      this.ball.position.set(100 + bx * 10, Math.max(FIG * 0.09, bh * UP + FIG * 0.09), (MID - by * 10) / SIN);
-      const a = Math.max(0, f - 1), c = Math.min(last, f + 1);
-      const dx = (b[c * 3] - b[a * 3]) * 10, dz = -(b[c * 3 + 1] - b[a * 3 + 1]) * 10 / SIN, dy = (b[c * 3 + 2] - b[a * 3 + 2]) * UP;
-      const moving = Math.hypot(dx, dz, dy) > 0.5;
-      if (moving) {
-        const dir = new THREE.Vector3(dx, dy, dz).normalize();
-        this.ball.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir);
-        const tumble = t.tumble && f >= t.tumble[0] && f <= t.tumble[1];
-        // A spiral turns about the ball's length; a kick tumbles end over end.
-        this.ball.rotateOnAxis(tumble ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0), s * (tumble ? 11 : 26));
-        this.spinAt = s;
-      } else if (bh < 0.2) {
-        // At rest it lies on its side.
-        this.ball.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.4 + this.spinAt);
-      }
-    }
+    this.squad.pose(s);
     r.render(this.scene, cam);
   }
 
   /** Where a player's helmet is in the field drawing's units, for his number and name. */
   headAt(i: number): [number, number] | null {
-    const fig = this.figs[i];
-    if (!fig) return null;
-    const v = fig.head.getWorldPosition(new THREE.Vector3());
-    return [v.x, v.z * SIN - v.y * COS];
+    const v = this.squad.head(i);
+    return v ? [v.x, v.z * SIN - v.y * COS] : null;
   }
 
   /** Whether a player is on the ground at second s. */
   down(i: number, s: number): boolean {
-    const fig = this.figs[i], t = this.track;
-    if (!fig || !t) return false;
-    const f = Math.min(t.pos[0].length / 2 - 1, Math.max(0, Math.floor(s * t.rate)));
-    const c = fig.plan.segs[fig.plan.at[f]].clip;
-    return c === "prone" || c === "tackled" || c === "tackle" || c === "dive";
+    return this.squad.down(i, s);
   }
 
   dispose(): void {
-    for (const f of this.figs) { (f.num as THREE.MeshStandardMaterial | null)?.map?.dispose(); f.num?.dispose(); }
-    for (const kit of this.kits.values()) for (const m of Object.values(kit)) m.dispose();
+    this.squad.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
   }

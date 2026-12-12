@@ -1,6 +1,6 @@
 """Builds the 3D player and the football, keys every move and writes assets/anim/player3d.json (glTF).
 
-    python3 pipeline/anim/export_glb.py assets/anim [--save player.blend] [--preview <dir> [clip ...]]
+    python3 pipeline/anim/export_glb.py assets/anim [--hd <makehuman data>] [--save player.blend] [--preview <dir> [clip ...]]
 
 The game draws this model live (src/ui/anim/Players3D.ts). `--save` keeps the
 scene so a move can be reshaped by hand in Blender and exported from there;
@@ -21,8 +21,12 @@ import moves3d  # noqa: E402
 import player3d  # noqa: E402
 
 
-def build_scene():
-    arm, ball = player3d.build()
+def build_scene(hd=None):
+    if hd:
+        import player_hd
+        arm, ball = player_hd.build(hd)
+    else:
+        arm, ball = player3d.build()
     scene = bpy.context.scene
     scene.render.fps = moves3d.FPS
     for name, (frames, fn, loop) in moves3d.CLIPS.items():
@@ -31,10 +35,10 @@ def build_scene():
     return arm, ball
 
 
-def export(out_dir):
+def export(out_dir, name="player3d"):
     os.makedirs(out_dir, exist_ok=True)
     # glTF with its buffers inside, saved as .json: the published game serves only common web types, and .glb isn't one.
-    path = os.path.join(out_dir, "player3d.glb")
+    path = os.path.join(out_dir, name + ".glb")
     bpy.ops.export_scene.gltf(
         filepath=path, export_format="GLB", use_selection=False,
         export_animations=True, export_animation_mode="ACTIONS", export_force_sampling=True,
@@ -42,7 +46,7 @@ def export(out_dir):
         export_apply=False, export_skins=True, export_morph=False, export_lights=False, export_cameras=False,
         export_materials="EXPORT", export_image_format="NONE", export_yup=True,
     )
-    final = os.path.join(out_dir, "player3d.json")
+    final = os.path.join(out_dir, name + ".json")
     with open(path, "rb") as f:
         data = f.read()
     os.remove(path)
@@ -135,8 +139,9 @@ def moves3d_pose(arm, name, i):
 if __name__ == "__main__":
     args = sys.argv[1:]
     out = args[0]
-    arm, ball = build_scene()
-    print("wrote", export(out))
+    hd = args[args.index("--hd") + 1] if "--hd" in args else None
+    arm, ball = build_scene(hd)
+    print("wrote", export(out, "player-hd" if hd else "player3d"))
     if "--save" in args:
         bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(args[args.index("--save") + 1]))
     if "--preview" in args:
