@@ -85,10 +85,14 @@ def stride(q, lean, reach, knee_hi, arm, crouch=0.0, carry=False, back=False):
     tr, kr, fr = leg(q + 0.5)
     sw = math.cos(2 * math.pi * q)
     p = stand(
-        hips=(lean * 0.4 + crouch * 25, 0, 7 * sw), spine=(lean * 0.35, 0, -4 * sw), chest=(lean * 0.25, 0, -6 * sw),
-        neck=(-lean * 0.5 - crouch * 20, 0, 3 * sw), head=(-lean * 0.3, 0, 0),
+        # The hips turn with the striding leg and the shoulders against them, more the harder he runs; the body
+        # dips as the foot takes his weight and the head stays level.
+        hips=(lean * 0.4 + crouch * 25, 2 * math.sin(2 * math.pi * q), (6 + reach * 0.12) * sw),
+        spine=(lean * 0.35 + 2 * abs(math.sin(2 * math.pi * q)), 0, -(3 + reach * 0.06) * sw), chest=(lean * 0.25, 0, -(5 + reach * 0.1) * sw),
+        neck=(-lean * 0.5 - crouch * 20, 0, 4 * sw), head=(-lean * 0.3, 0, -2 * sw),
         legL=(tl, 4, 0), legR=(tr, 4, 0), kneeL=kl, kneeR=kr, footL=fl, footR=fr,
-        armL=(-arm * sw + 10, 12, 0), armR=(arm * sw + 10, 12, 0), elbL=85 - 15 * sw, elbR=85 + 15 * sw,
+        armL=(-arm * sw + 10, 12 + 4 * max(0.0, sw), -8 * sw), armR=(arm * sw + 10, 12 + 4 * max(0.0, -sw), 8 * sw),
+        elbL=85 - 20 * sw, elbR=85 + 20 * sw, handL=-10, handR=-10,
     )
     # A little float between foot strikes.
     p["air"] = 0.05 * max(0.0, math.sin(4 * math.pi * q - 0.9)) * (reach / 35)
@@ -317,6 +321,46 @@ def stiff_arm(i):
     return keyed([(0, a), (4, out), (12, out), (16, a)], i)
 
 
+def cut(i):
+    """A receiver breaking his route: sink the hips, plant the outside foot, and drive off it the new way."""
+    a = stride(0.0, 18, 34, 108, 36)
+    sink = dict(a, hips=(30, 16, -8), spine=(12, 10, 0), neck=(-30, 0, 0), legL=(10, 30, 0), kneeL=64,
+                legR=(34, -6, 0), kneeR=70, armL=(40, 30, 0), armR=(-20, 20, 0), elbL=80, elbR=90, air=0.0)
+    drive = dict(stride(0.5, 22, 38, 112, 40), hips=(24, -8, 14), spine=(10, -6, 8))
+    return keyed([(0, a), (3, sink), (7, drive), (12, stride(0.75, 18, 34, 108, 36))], i)
+
+
+def breakdown(i, n=12):
+    """A tackler breaking down in front of the ball carrier: wide base, hips low, feet chopping, eyes up."""
+    s = math.sin(2 * math.pi * i / n * 2)
+    return stand(hips=(40, 0, 0), spine=(12, 0, 0), chest=(4, 0, 0), neck=(-42, 0, 0),
+                 legL=(36 + 8 * s, 20, 0), legR=(36 - 8 * s, 20, 0), kneeL=70 - 8 * s, kneeR=70 + 8 * s, footL=-10, footR=-10,
+                 armL=(50, 26, 10), armR=(50, 26, 10), elbL=70, elbR=70, handL=-20, handR=-20, air=0.02 * abs(s))
+
+
+def dropback(i, n=16):
+    """The quarterback's drop: quick backward steps, the ball up at his chest in both hands, eyes downfield."""
+    p = stride(i / n, 8, 26, 84, 0, crouch=0.1, back=True)
+    p.update(armL=(44, 16, -20), armR=(40, 22, 20), elbL=104, elbR=110, handR=-10, neck=(-6, 0, 0), spine=(2, 0, 0))
+    return p
+
+
+def carry_cover(i, n=18):
+    """Running into traffic: the ball high and tight, the other hand over its nose."""
+    p = stride(i / n, 20, 32, 104, 30, carry=True)
+    p.update(armL=(38, -6, 30), elbL=118, handL=10, hips=(p["hips"][0] + 6, 0, p["hips"][2]), neck=(-24, 0, 0))
+    return p
+
+
+def swat(i):
+    """A defender getting a hand up to knock the ball away."""
+    load = stand(hips=(26, 0, 0), spine=(8, 0, 0), legL=(30, 10, 0), legR=(30, 10, 0), kneeL=54, kneeR=54, armL=(30, 20, 0), armR=(30, 20, 0), elbL=60, elbR=60)
+    reach = stand(hips=(4, 0, -10), neck=(20, 0, 0), legL=(16, 6, 0), legR=(-6, 6, 0), kneeL=30, kneeR=20, footL=30, footR=30,
+                  armL=(60, 30, 0), armR=(168, 10, 0), elbL=40, elbR=8, handR=-40, air=0.25)
+    land = stand(hips=(16, 0, 0), legL=(24, 10, 0), legR=(24, 10, 0), kneeL=40, kneeR=40, armL=(40, 20, 0), armR=(60, 20, 0), elbL=60, elbR=40)
+    return keyed([(0, load), (4, reach), (8, dict(reach, air=0.3)), (13, land)], i)
+
+
 def kick(i):
     """Plant beside the ball and swing through it; the leg finishes high, arms out for balance."""
     approach = stride(0.6, 10, 26, 80, 20)
@@ -413,7 +457,7 @@ CLIPS = {
     "walk": (32, run_cycle(32, 2, 18, 44, 18), True),
     "jog": (22, run_cycle(22, 7, 26, 80, 26), True),
     "run": (18, run_cycle(18, 13, 34, 108, 36), True),
-    "sprint": (16, run_cycle(16, 18, 40, 122, 44), True),
+    "sprint": (16, run_cycle(16, 22, 42, 124, 50), True),
     "carry": (18, run_cycle(18, 14, 34, 108, 36, carry=True), True),
     "backpedal": (16, run_cycle(16, 26, 22, 80, 16, crouch=0.25, back=True), True),
     "shuffle": (16, shuffle, True),
@@ -444,6 +488,11 @@ CLIPS = {
     "juke": (15, juke, False),
     "spin": (14, spin, False),
     "stiffarm": (18, stiff_arm, False),
+    "cut": (12, cut, False),
+    "breakdown": (12, breakdown, True),
+    "dropback": (16, dropback, True),
+    "carry2": (18, carry_cover, True),
+    "swat": (14, swat, False),
     "kick": (24, kick, False),
     "punt": (26, punt, False),
     "kneel": (10, kneel_down, False),
