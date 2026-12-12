@@ -73,3 +73,7 @@
 .cast-play.story { border-left-color: var(--warn); }
 .plays.feed li.story { background: color-mix(in srgb, var(--warn) 8%, transparent); }
 
+/* The broadcast view: a 16:9 picture from the press box, names and calls drawn over it. */
+.broadcast { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; box-shadow: var(--shadow); background: #1c2430; }
+.broadcast-gl, .broadcast-over { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.broadcast-over { pointer-events: none; }

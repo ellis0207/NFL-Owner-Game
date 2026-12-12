@@ -1,5 +1,5 @@
 import { weatherLine } from "../engine/gameday";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { kickoff, longDate } from "../engine/dates";
 import { GAME_BY_ID, PLAYER_BY_ID, TEAM_BY_ID } from "../engine/league";
 import { gameTypeLabel } from "../engine/season";
@@ -8,6 +8,7 @@ import type { GameState, TeamBox } from "../engine/types";
 import { useUi } from "./ui";
 import { DriveChart, GameDay, KeyPlays, PlayByPlay, WinChart } from "./GameFeed";
 import { FollowGame } from "./GameCast";
+import { broadcastSetting } from "./anim/broadcast/setting";
 import { perPlay } from "../engine/analytics";
 import { clockText } from "../engine/playlog";
 import { liveGame, liveRows } from "../engine/clock";
@@ -107,6 +108,7 @@ export function BoxScore({ game, id, onClose, follow, changed, onClock }: { game
   const r = game.results[id] ?? live?.result;
   const box = game.results[id] ? game.box[id] : undefined;
   const [side, setSide] = useState<Side>(r?.home === game.userTeam ? "home" : "away");
+  const setting = useMemo(() => (r ? broadcastSetting(game, sched, r.home, r.away, box?.weather) : null), [game, sched, r?.home, r?.away, box?.weather]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -125,8 +127,8 @@ export function BoxScore({ game, id, onClose, follow, changed, onClock }: { game
           <span className="label">{sched.label ?? gameTypeLabel(sched)} · {longDate(sched.date)} · {kickoff(sched.timeET)}</span>
           <button className="btn small" onClick={onClose}>Close</button>
         </div>
-        {following && log && r && live && <FollowGame r={r} log={log} limit={liveAt} start={follow ? 0 : liveAt} onDone={onClose} onClock={onClock} />}
-        {following && log && r && !live && <FollowGame r={r} log={log} box={box} onDone={() => setFollowing(false)} />}
+        {following && log && r && live && <FollowGame r={r} log={log} limit={liveAt} start={follow ? 0 : liveAt} onDone={onClose} onClock={onClock} setting={setting} />}
+        {following && log && r && !live && <FollowGame r={r} log={log} box={box} onDone={() => setFollowing(false)} setting={setting} />}
         {!following && live && log && <p className="muted">Live: {(() => { const c = castAt(log, liveAt ?? 0); return `${r.away} ${c.away}, ${r.home} ${c.home}`; })()}.</p>}
         {!following && !live && <>
         <header className="box-head">

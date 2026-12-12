@@ -812,7 +812,14 @@ point (about one kick in seventy is blocked) comes down behind the line, and eve
 point or two-point try at the goal that was scored on, with the result shown
 over the field. The players are sprites rendered offline in Blender
 (`pipeline/anim`), so nothing about a game's result changes; the setting
-"Animated players on the field view" turns them off. The feed says exactly
+"Animated players on the field view" turns them off. "Try the new view"
+switches the field to a broadcast in 3D (a first proof, phase 0 of the
+graphics plan): the home club's own building from the Stadium Lab with a
+crowd filled in, a real field to scale with the home club's name in its end
+zones (no logos), sun or stadium lights by kickoff time, a roof when it is
+shut, and a TV camera from the press box that follows the ball and widens on
+kicks. The players there are a fuller body (MakeHuman's CC0 base mesh under
+pads, helmet, visor and uniform) on the same skeleton and moves. The feed says exactly
 what happened: who was hurt on a play, whether he is coming back and who
 replaced him; plays wiped out by a flag, with what the play was before it
 came back; every timeout; and alerts for a change at quarterback, before
@@ -1332,7 +1339,7 @@ npm run build   # dist/index.html (single file) and dist/game.html (claude.ai pa
   The national and metro economies, recessions, real dollars and scenarios are `economy.ts`; stadium disruptions, revenue and cost shocks, insurance and claims, and financial distress `shocks.ts`.
   The compliance office, filings, cap audits, guarantee funding, trade physicals and league investigations are `compliance.ts`; the crisis playbook `crisis.ts`; club companies, agreement terms, counsel's review, disputes and the exposure report `legal.ts`.
   Supplier terms, audits, consultants, capital, payroll and layoffs are `treasury.ts`; the double-entry journal `journal.ts`; succession, quality-control coaches, coaching guarantees, the hot seat, mandates, memory, the calendar and agendas `people.ts`; credibility, the public line, officials and scandals `standing.ts`; desk ranking, memo follow-ups, saved reports and play settings `desk.ts`.
-  The field view's animated players are `ui/anim/` (`read.ts` reads a row of the log as a play, `build.ts` works it out frame by frame for all 22 players from the lineups the log keeps and the play book, `book.ts` holds the shapes, `assets.ts` loads and tints the sprites, `FieldPlayers.tsx` draws them); the art in `assets/anim/` is made by the Blender scripts in `pipeline/anim/` (see its README) and ships beside the page as `anim/`.
+  The field view's animated players are `ui/anim/` (`read.ts` reads a row of the log as a play, `build.ts` works it out frame by frame for all 22 players from the lineups the log keeps and the play book, `book.ts` holds the shapes, `assets.ts` loads and tints the sprites, `FieldPlayers.tsx` draws them; `BroadcastField.tsx` and `broadcast/` draw the 3D broadcast view); the art in `assets/anim/` is made by the Blender scripts in `pipeline/anim/` (see its README; `player_hd.py` builds the broadcast player) and ships beside the page as `anim/`.
   The play-by-play recorder and drive chart are `playlog.ts`, the field view's reading of a log `gamecast.ts` (drawn by `ui/GameCast.tsx`), officials and replay `officials.ts`, and game-day operations checks and questions to the league office `gameops.ts`.
   Local sponsors and radio/TV deals are `commerce.ts` (with `sponsors.ts` for rights, naming, deliverables and defaults), the ticket office `ticketing.ts`, the fan base and market `fans.ts`, merchandise and the brand `merch.ts`, team media `teammedia.ts`, game-day operations `venue.ts`, building upkeep `facilities.ts`, the foundation and player services `community.ts`, travel, security and technology `departments.ts`, stadium and facility projects `projects.ts`, the home-game price calls and the spring budget review `ownercalls.ts`, the stadium's grounds (seating sections, parking lots, transit, closures for work) `grounds.ts`, and offseason grades, fan expectations and storylines `review.ts`.
   Spectator mode (no club of the player's own, the followed club run by its staff, alerts, auto-play runs, real-history comparisons from `data/real-history/seasons.json` built by `pipeline/real_history.py`) is `spectator.ts`; its pages are `ui/Spectate.tsx` and `ui/screens/Spectator*.tsx`, with their own sidebar (`SPECTATOR_NAV`) and room (`booth`).

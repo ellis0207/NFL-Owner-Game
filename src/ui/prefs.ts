@@ -8,6 +8,8 @@ export interface Prefs {
   followGames: boolean;
   /** Draw the players on the field view and act out the plays it can. */
   animate: boolean;
+  /** The field view as a TV broadcast in 3D, in the home club's building (the new view), instead of the drawn field. */
+  broadcast: boolean;
   /** Sidebar sections the owner has folded away. */
   navClosed: string[];
   /** Light or dark pages, or follow the device. */
@@ -25,7 +27,7 @@ export interface Prefs {
 }
 
 const KEY = "nfl-owner-prefs";
-const DEFAULTS: Prefs = { textSize: 1, contrast: "normal", hidden: [], followGames: true, animate: true, navClosed: [], theme: "auto", rosterView: "board", pinned: [], sound: "low", recaps: [], seenVersion: "" };
+const DEFAULTS: Prefs = { textSize: 1, contrast: "normal", hidden: [], followGames: true, animate: true, broadcast: false, navClosed: [], theme: "auto", rosterView: "board", pinned: [], sound: "low", recaps: [], seenVersion: "" };
 
 export function readPrefs(): Prefs {
   try {
