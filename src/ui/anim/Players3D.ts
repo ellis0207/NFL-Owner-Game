@@ -27,6 +27,9 @@ const UP = 11;
 export interface Model3D { scene: THREE.Object3D; clips: Map<string, THREE.AnimationClip>; ball: THREE.Object3D }
 
 const loading = new Map<string, Promise<Model3D | null>>();
+/** Why a model couldn't be had, in words the owner can pass on. */
+const problems = new Map<string, string>();
+export const modelProblem = (url = "anim/player-hd.json") => problems.get(url) ?? null;
 
 /** The Blender model, fetched once. Null when it can't be had or the browser has no WebGL. */
 export function playerModel(): Promise<Model3D | null> {
@@ -38,24 +41,53 @@ export function hdModel(): Promise<Model3D | null> {
   return loadModel("anim/player-hd.json");
 }
 
+/**
+ * The model ships as glTF JSON with its buffer inlined as a base64 data URI (the artifact's file list refuses .glb).
+ * The loader would fetch that data URI, which a page's content policy may block, so the buffer is decoded here and
+ * the whole thing handed over as one binary glTF (GLB) instead.
+ */
+function toGlb(text: string): ArrayBuffer {
+  const json = JSON.parse(text) as { buffers?: { uri?: string; byteLength: number }[] };
+  const buf = json.buffers?.[0];
+  const m = buf?.uri ? /^data:[^;]*;base64,(.*)$/.exec(buf.uri) : null;
+  if (!buf || !m || json.buffers!.length !== 1) return new TextEncoder().encode(text).buffer as ArrayBuffer;
+  const raw = atob(m[1]);
+  delete buf.uri;
+  const head = new TextEncoder().encode(JSON.stringify(json));
+  const jLen = Math.ceil(head.length / 4) * 4, bLen = Math.ceil(raw.length / 4) * 4;
+  const out = new ArrayBuffer(12 + 8 + jLen + 8 + bLen);
+  const dv = new DataView(out), bytes = new Uint8Array(out);
+  dv.setUint32(0, 0x46546c67, true); dv.setUint32(4, 2, true); dv.setUint32(8, out.byteLength, true);
+  dv.setUint32(12, jLen, true); dv.setUint32(16, 0x4e4f534a, true);
+  bytes.set(head, 20);
+  for (let i = head.length; i < jLen; i++) bytes[20 + i] = 0x20;
+  const b0 = 20 + jLen;
+  dv.setUint32(b0, bLen, true); dv.setUint32(b0 + 4, 0x004e4942, true);
+  for (let i = 0; i < raw.length; i++) bytes[b0 + 8 + i] = raw.charCodeAt(i);
+  return out;
+}
+
 function loadModel(url: string): Promise<Model3D | null> {
   let p = loading.get(url);
   if (!p) loading.set(url, (p = (async () => {
+    const fail = (why: string) => { problems.set(url, why); loading.delete(url); return null; };
     try {
       const probe = document.createElement("canvas");
-      if (!probe.getContext("webgl2") && !probe.getContext("webgl")) return null;
+      const ctx = probe.getContext("webgl2") ?? probe.getContext("webgl");
+      if (!ctx) return fail("this browser has no WebGL (3D graphics) available");
+      (ctx as WebGLRenderingContext).getExtension("WEBGL_lose_context")?.loseContext();
       const res = await fetch(url);
-      if (!res.ok) return null;
-      const gltf = await new GLTFLoader().parseAsync(await res.arrayBuffer(), "");
+      if (!res.ok) return fail(`the model file didn't load (${res.status})`);
+      const gltf = await new GLTFLoader().parseAsync(toGlb(await res.text()), "");
       const ball = gltf.scene.getObjectByName("football");
-      if (!ball) return null;
+      const player = gltf.scene.getObjectByName("player");
+      if (!ball || !player) return fail("the model file is incomplete");
       ball.removeFromParent();
       ball.position.set(0, 0, 0);
-      const player = gltf.scene.getObjectByName("player");
-      if (!player) return null;
+      problems.delete(url);
       return { scene: player, clips: new Map(gltf.animations.map((c) => [c.name, c])), ball };
-    } catch {
-      return null;
+    } catch (e) {
+      return fail(e instanceof Error ? e.message : String(e));
     }
   })()));
   return p;

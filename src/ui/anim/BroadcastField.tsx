@@ -17,24 +17,31 @@ interface Props {
   playing: boolean;
   speed: number;
   onEnd: () => void;
+  /** Called when the 3D stage can't be built on this device, with the reason. */
+  onFail?: (why: string) => void;
 }
 
 /**
  * The broadcast view of the field: the play in 3D in the home club's building, from the press box. Names ride
  * over the men on the ball, as on the field view; the call on a flag or a kick shows over the top.
  */
-export function BroadcastField({ model, setting, teams, offenseHome, track, ball, toGain, playing, speed, onEnd }: Props) {
+export function BroadcastField({ model, setting, teams, offenseHome, track, ball, toGain, playing, speed, onEnd, onFail }: Props) {
   const gl = useRef<HTMLCanvasElement>(null);
   const over = useRef<HTMLCanvasElement>(null);
   const stage = useRef<BroadcastStage | null>(null);
   const done = useRef(onEnd);
   done.current = onEnd;
+  const fail = useRef(onFail);
+  fail.current = onFail;
   const rate = useRef(speed);
   rate.current = speed;
   const key = `${setting.home}|${setting.away}|${setting.night}|${setting.roof}`;
   useEffect(() => {
     if (!gl.current) return;
-    try { stage.current = new BroadcastStage(gl.current, model, setting); } catch { stage.current = null; }
+    try { stage.current = new BroadcastStage(gl.current, model, setting); } catch (e) {
+      stage.current = null;
+      fail.current?.(e instanceof Error ? e.message : String(e));
+    }
     return () => { stage.current?.dispose(); stage.current = null; };
   }, [model, key]);
 
