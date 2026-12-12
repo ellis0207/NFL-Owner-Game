@@ -12,6 +12,8 @@ interface Props {
   /** The play to show (both teams lined up for it, or acted out), or nothing: the field with the ball on its spot. */
   track: Track | null;
   ball: number | null;
+  /** The line to gain for the snap on screen, as a field position (null on a kick). */
+  toGain: number | null;
   playing: boolean;
   speed: number;
   onEnd: () => void;
@@ -21,7 +23,7 @@ interface Props {
  * The broadcast view of the field: the play in 3D in the home club's building, from the press box. Names ride
  * over the men on the ball, as on the field view; the call on a flag or a kick shows over the top.
  */
-export function BroadcastField({ model, setting, teams, offenseHome, track, ball, playing, speed, onEnd }: Props) {
+export function BroadcastField({ model, setting, teams, offenseHome, track, ball, toGain, playing, speed, onEnd }: Props) {
   const gl = useRef<HTMLCanvasElement>(null);
   const over = useRef<HTMLCanvasElement>(null);
   const stage = useRef<BroadcastStage | null>(null);
@@ -40,6 +42,7 @@ export function BroadcastField({ model, setting, teams, offenseHome, track, ball
     const st = stage.current, canvas = over.current, glc = gl.current;
     if (!st || !canvas || !glc) return;
     const g = canvas.getContext("2d")!;
+    st.lines(toGain !== null ? ball : null, toGain);
     if (track) st.setTrack(track, teams, offenseHome, Math.round(track.dur * 977 + track.pos.length * 31 + track.pos[0][0] * 13));
     else st.rest(ball);
     const frames = track ? track.pos[0].length / 2 : 1;
@@ -97,7 +100,7 @@ export function BroadcastField({ model, setting, teams, offenseHome, track, ball
     const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(paint);
     watch?.observe(glc);
     return () => watch?.disconnect();
-  }, [model, key, teams[0], teams[1], offenseHome, track, ball, playing]);
+  }, [model, key, teams[0], teams[1], offenseHome, track, ball, toGain, playing]);
 
   return (
     <div className="broadcast">

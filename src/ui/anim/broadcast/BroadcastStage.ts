@@ -10,6 +10,7 @@ import type { Track } from "../book";
 import { Squad, type Model3D } from "../Players3D";
 import { buildCrowd } from "./crowd";
 import { buildField, HALF_W } from "./field";
+import { buildSidelines } from "./sideline";
 import { buildBowl } from "./stadium";
 
 export interface Setting {
@@ -42,6 +43,9 @@ export class BroadcastStage {
   private squad: Squad;
   private path: { x: Float32Array; z: Float32Array; fov: Float32Array } | null = null;
   private resting: [number, number] = [0, 0];
+  /** The lines the broadcast lays on the field: the line of scrimmage in blue, the line to gain in yellow. */
+  private los: THREE.Mesh;
+  private gain: THREE.Mesh;
 
   constructor(canvas: HTMLCanvasElement, model: Model3D, set: Setting) {
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" }));
@@ -85,11 +89,11 @@ export class BroadcastStage {
       scene.add(fill);
     }
 
-    const field = buildField({ name: set.homeName, colors: set.homeColors }, set.turf, r.capabilities.getMaxAnisotropy());
+    const field = buildField({ name: set.homeName, abbr: set.home, colors: set.homeColors }, set.turf, r.capabilities.getMaxAnisotropy());
     scene.add(field.group);
     if (set.venue) {
       try {
-        const bowl = buildBowl(set.venue.v, set.venue.c);
+        const bowl = buildBowl(set.venue.v, set.venue.c, set.homeName, set.homeColors);
         if (bowl.roof && !indoor) bowl.roof.visible = set.roof === "retractable" ? false : bowl.roof.visible;
         scene.add(bowl.group);
         scene.add(buildCrowd(bowl, set.homeColors, set.awayColors, set.fill));
@@ -97,6 +101,18 @@ export class BroadcastStage {
         // A building that won't draw leaves an open field: the game goes on.
       }
     }
+    scene.add(buildSidelines(set.homeColors, set.awayColors));
+    const stripe = (color: string) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(0.16, HALF_W * 2).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, toneMapped: false }));
+      m.position.y = 0.015;
+      m.visible = false;
+      m.renderOrder = 1;
+      scene.add(m);
+      return m;
+    };
+    this.los = stripe("#2f6dff");
+    this.gain = stripe("#ffd21f");
     this.squad = new Squad(scene, model, { at: spot, fig: 1 / 0.9144, up: 1, stretch: 1, ballSize: 1.15, hd: true });
   }
 
@@ -132,6 +148,16 @@ export class BroadcastStage {
     };
     smooth(x, 0.12); smooth(z, 0.08); smooth(fov, 0.06);
     this.path = { x, z, fov };
+  }
+
+  /** Lays the line of scrimmage and the line to gain (field positions; null hides one), as the broadcast does. */
+  lines(los: number | null, gain: number | null): void {
+    const put = (m: THREE.Mesh, x: number | null) => {
+      m.visible = x !== null && x > 0 && x < 100;
+      if (x !== null) m.position.x = x - 50;
+    };
+    put(this.los, los);
+    put(this.gain, gain);
   }
 
   /** With no play to act out, the camera rests on the ball's spot. */

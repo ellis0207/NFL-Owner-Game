@@ -370,7 +370,7 @@ export function FollowGame({ r, log, box, onDone, limit, start, onClock, setting
         <ScoreBug r={r} cast={cast} />
         {broadcast && hd && setting && assets ? (
           <BroadcastField model={hd} setting={setting} teams={[ids[side], ids[1 - side]]} offenseHome={side === 1} track={stage?.track ?? null}
-            ball={cast.ball} playing={!!play} speed={speed} onEnd={ended} />
+            ball={cast.ball} toGain={cast.down ? cast.toGain : null} playing={!!play} speed={speed} onEnd={ended} />
         ) : (
           <div className="gridiron-wrap">
             <Field r={r} cast={cast} players={!!stage} live={!!play} view={view} />
