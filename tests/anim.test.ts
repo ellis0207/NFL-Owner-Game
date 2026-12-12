@@ -6,6 +6,7 @@ import { newGame } from "../src/engine/season";
 import { simulateGame } from "../src/engine/sim";
 import type { GameLog } from "../src/engine/types";
 import { ACT, type PlayBook, type Track } from "../src/ui/anim/book";
+import { withBetween, worthReplay } from "../src/ui/anim/between";
 import { buildTrack } from "../src/ui/anim/build";
 import { readCall } from "../src/ui/anim/read";
 import { plan } from "../src/ui/anim/Players3D";
@@ -343,5 +344,44 @@ describe("hand-keyed moves in play", () => {
     if (process.env.MOVES) console.log([...used].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(", "));
     for (const c of used.keys()) expect(have.has(c), c).toBe(true);
     for (const c of ["juke", "cut", "breakdown", "carry2", "dropback"]) expect(used.get(c) ?? 0, c).toBeGreaterThan(0);
+  });
+});
+
+describe("between plays and replays (broadcast view)", () => {
+  it("adds a huddle and walk-up before the snap without moving the play itself", () => {
+    let checked = 0, replays = 0, scrimmage = 0;
+    for (let n = 0; n < log.plays.length; n++) {
+      let t: Track | null = null;
+      try { t = buildTrack(book, log, n, players); } catch { t = null; }
+      if (!t) continue;
+      const b = withBetween(t);
+      if (b === t) continue;
+      scrimmage++;
+      const pre = b.snapAt!, n0 = t.pos[0].length / 2;
+      expect(pre).toBeGreaterThan(t.rate * 2);
+      expect(b.playEnd).toBe(pre + n0 - 1);
+      expect(b.dur).toBeCloseTo(b.pos[0].length / 2 / b.rate, 6);
+      for (let i = 0; i < t.pos.length; i++) {
+        for (const f of [0, n0 - 1]) {
+          expect(b.pos[i][(pre + f) * 2]).toBe(t.pos[i][f * 2]);
+          expect(b.act[i][pre + f]).toBe(t.act[i][f]);
+        }
+        // Nobody sprints to the line: the walk-up keeps to a jog.
+        for (let f = 1; f < pre; f++) {
+          const v = Math.hypot(b.pos[i][f * 2] - b.pos[i][(f - 1) * 2], b.pos[i][f * 2 + 1] - b.pos[i][(f - 1) * 2 + 1]) * b.rate;
+          expect(v).toBeLessThan(10);
+        }
+      }
+      expect(b.holder[pre]).toBe(t.holder[0]);
+      expect(b.named.map((m) => m.from - pre)).toEqual(t.named.map((m) => m.from));
+      expect(withBetween(b)).toBe(b);
+      if (worthReplay(b)) replays++;
+      if (t.then) expect(worthReplay(b)).toBe(true);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(100);
+    // Touchdowns, takeaways and 20-yard gains: a handful a game, never most plays.
+    expect(replays).toBeGreaterThan(2);
+    expect(replays).toBeLessThan(scrimmage * 0.2);
   });
 });

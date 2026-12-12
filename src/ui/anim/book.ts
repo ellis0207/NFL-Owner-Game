@@ -90,6 +90,8 @@ export const ACT = {
   snap: 9, longsnap: 10, handoff: 11, take: 12,
   // The officials' signals; a touchdown or a good kick is `cheer` with the arms straight up.
   incomplete: 13, first: 14, toss: 15,
+  // Between plays: in the huddle (the broadcast view's walk-up, see between.ts).
+  huddle: 16,
 } as const;
 
 /** A play worked out frame by frame, in field yards (x from the away goal line, y from midfield toward the far sideline). */
@@ -123,6 +125,10 @@ export interface Track {
   group?: string[];
   /** Frames between which a loose ball tumbles end over end (a kick) instead of spiraling. */
   tumble?: [number, number];
+  /** Frames of walk-up before the snap (the huddle and the break to the line), when the stage added them. */
+  snapAt?: number;
+  /** Broadcast view: the frame the play proper ends on (before the walk back), when `snapAt` is set. */
+  playEnd?: number;
   /** The try after a touchdown, played once this is over. */
   then?: Track;
 }
