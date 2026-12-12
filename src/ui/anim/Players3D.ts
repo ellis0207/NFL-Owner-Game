@@ -66,8 +66,10 @@ function loadModel(url: string): Promise<Model3D | null> {
 /** How a clip's clock runs: by distance covered (strides, yards a cycle), or by time since it began. */
 interface Seg { from: number; clip: string; stride: number; back: boolean; start: number; rate: number; loop: boolean }
 
-const STRIDE: Record<string, number> = { walk: 1.5, jog: 2.5, run: 3.7, sprint: 4.4, carry: 3.7, backpedal: 1.7, shuffle: 1.4 };
-const LOOPS = new Set(["idle", "walk", "jog", "run", "sprint", "carry", "backpedal", "shuffle", "passset", "block", "rush", "stance3", "stance2", "ready", "under", "gun", "hold", "hips", "prone", "supine", "dance", "flex", "cheer", "ref_incomplete"]);
+const STRIDE: Record<string, number> = { walk: 1.5, jog: 2.5, run: 3.7, sprint: 4.4, carry: 3.7, carry2: 3.5, backpedal: 1.7, dropback: 1.5, shuffle: 1.4 };
+/** One-shot moves that play out once started (their length in the clip's 30 frames a second), unless he goes down. */
+const HOLD: Record<string, number> = { juke: 15, spin: 14, stiffarm: 18, cut: 12, swat: 14 };
+const LOOPS = new Set(["breakdown", "dropback", "carry2", "idle", "walk", "jog", "run", "sprint", "carry", "backpedal", "shuffle", "passset", "block", "rush", "stance3", "stance2", "ready", "under", "gun", "hold", "hips", "prone", "supine", "dance", "flex", "cheer", "ref_incomplete"]);
 
 export function hash(i: number, k: number): number {
   let h = (Math.imul(i + 11, 2654435761) ^ Math.imul(k + 3, 40503)) >>> 0;
@@ -82,6 +84,17 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 export interface Plan { segs: Seg[]; at: Int16Array; heading: Float32Array }
 
 /** Works out, for one player, which move he is in each frame and which way he faces. */
+/** Yards from player i to the nearest man on the other side (officials aside) at frame f. */
+function nearest(t: Track, i: number, f: number): number {
+  let best = Infinity;
+  const x = t.pos[i][f * 2], y = t.pos[i][f * 2 + 1];
+  for (let j = 0; j < t.pos.length; j++) {
+    if (t.team[j] === 2 || t.team[j] === t.team[i]) continue;
+    best = Math.min(best, Math.hypot(t.pos[j][f * 2] - x, t.pos[j][f * 2 + 1] - y));
+  }
+  return best;
+}
+
 export function plan(t: Track, i: number, seed: number, stretch = SIN): Plan {
   const p = t.pos[i], frames = p.length / 2, last = frames - 1;
   const group = t.group?.[i] ?? "";
@@ -155,13 +168,44 @@ export function plan(t: Track, i: number, seed: number, stretch = SIN): Plan {
         if (has && t.team[i] !== 2 && sp >= 2) clip = "carry";
         stride = STRIDE[clip];
       }
+      if (clip === "backpedal" && has && group === "QB") { clip = "dropback"; stride = STRIDE.dropback; }
+      else if (t.team[i] !== 2 && sp > 3) {
+        // How hard he has just changed direction, and how close the nearest man on the other side is.
+        const [ux, uy] = vel(Math.max(0, f - 5));
+        const turned = Math.hypot(ux, uy) > 2 ? Math.abs(wrap(Math.atan2(vy, vx) - Math.atan2(uy, ux))) : 0;
+        if (has) {
+          const near = nearest(t, i, f);
+          const r = hash(seed + i, 41 + (f >> 4));
+          if (turned > 0.55 && r < 0.75) clip = "juke";
+          else if (near < 1.4) clip = r < 0.45 ? "stiffarm" : r < 0.6 ? "spin" : "carry2";
+          else if (near < 3.5) clip = "carry2";
+          stride = STRIDE[clip] ?? 0;
+        } else if (t.team[i] === 0 && (group === "WR" || group === "TE" || group === "RB") && turned > 0.7) clip = "cut";
+      }
+      // A tackler closing on the ball carrier breaks down in front of him.
+      const carrier = t.holder[f];
+      if (t.team[i] !== 2 && carrier >= 0 && t.team[carrier] !== t.team[i] && t.team[carrier] !== 2 && sp < 5 && !has) {
+        const d = Math.hypot(t.pos[carrier][f * 2] - p[f * 2], t.pos[carrier][f * 2 + 1] - p[f * 2 + 1]);
+        // Once broken down he stays in it a little longer, so he doesn't flicker in and out of it.
+        const was = segs.at(-1)?.clip === "breakdown";
+        if (d > 0.9 && (d < 3.5 || (was && d < 4.5))) { clip = "breakdown"; stride = 0; }
+      }
     } else if (!started) {
       // Before the snap, everyone in his stance.
       clip = t.team[i] === 2 ? "hips" : group === "QB" ? (Math.abs(p[0] - t.ball[0]) < 2.2 ? "under" : "gun")
         : line || group === "OL" ? "stance3" : group === "WR" || group === "TE" ? "stance2" : group === "K" || group === "P" ? "idle" : "ready";
     } else clip = f > frames * 0.8 && hash(seed + i, 9) < 0.4 ? "hips" : "idle";
+    // A defender at the ball while it is in the air gets a hand up to it.
+    if (code === ACT.auto && t.team[i] === 1 && t.holder[f] < 0 && t.ball[f * 3 + 2] > 1.2 && f > 0 && t.ball[f * 3 + 2] < t.ball[(f - 1) * 3 + 2]
+      && Math.hypot(t.ball[f * 3] - p[f * 2], t.ball[f * 3 + 1] - p[f * 2 + 1]) < 1.6) {
+      // Only when the ball isn't caught by the offense right there.
+      let caught = false;
+      for (let g = f; g <= Math.min(last, f + 5); g++) if (t.holder[g] >= 0 && t.team[t.holder[g]] === 0) caught = true;
+      if (!caught) clip = "swat";
+    }
     // A carrier comes out of a fall only by getting up.
     const prev = segs.at(-1);
+    if (prev && HOLD[prev.clip] && code !== ACT.fall && f - prev.from < HOLD[prev.clip] * t.rate / 30) clip = prev.clip;
     if (prev && (prev.clip === "prone" || prev.clip === "tackled" || prev.clip === "tackle" || prev.clip === "dive") && code !== ACT.fall) clip = "getup";
     if (prev && prev.clip === "getup" && f - prev.from < 18) clip = "getup";
     if (!prev || prev.clip !== clip || prev.back !== back) {

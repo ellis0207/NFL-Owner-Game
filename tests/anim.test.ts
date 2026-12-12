@@ -328,3 +328,20 @@ describe("the 3D players", () => {
     }
   });
 });
+
+describe("hand-keyed moves in play", () => {
+  it("picks only moves the models carry, and uses the newer ones over a game", () => {
+    const hd = JSON.parse(readFileSync("assets/anim/player-hd.json", "utf8")) as { animations: { name: string }[] };
+    const have = new Set(hd.animations.map((a) => a.name));
+    const used = new Map<string, number>();
+    for (let n = 0; n < log.plays.length; n++) {
+      let t: Track | null = null;
+      try { t = buildTrack(book, log, n, players); } catch { t = null; }
+      if (!t) continue;
+      for (let i = 0; i < t.pos.length; i++) for (const s of plan(t, i, 7).segs) used.set(s.clip, (used.get(s.clip) ?? 0) + 1);
+    }
+    if (process.env.MOVES) console.log([...used].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(", "));
+    for (const c of used.keys()) expect(have.has(c), c).toBe(true);
+    for (const c of ["juke", "cut", "breakdown", "carry2", "dropback"]) expect(used.get(c) ?? 0, c).toBeGreaterThan(0);
+  });
+});
