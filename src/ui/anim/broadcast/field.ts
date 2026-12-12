@@ -1,12 +1,16 @@
 // The broadcast field: grass mowed in five-yard bands, the lines and numbers of a
 // real field to scale, end zones in the home club's color with its name in plain
-// block letters (no logos), and the goal posts. One canvas texture, drawn once per
-// game. Scene units are yards: the middle of the field is the origin, the goal
+// block letters, a made-up midfield shield with the club's letters (no real logos),
+// wear between the hashes on natural grass, the team areas past the sidelines, and
+// the goal posts. One canvas texture, drawn once per game, with a fine tiled grass
+// detail laid over it in the shader so the turf holds up close. Scene units are yards: the middle of the field is the origin, the goal
 // lines are at x = -50 and 50, the near sideline (the camera's) at z = +26.67.
 import * as THREE from "three";
 
 export const HALF_W = 160 / 6;
-const LEN = 130, WID = 64, PX = 24;
+const LEN = 130, WID = 78, PX = 24;
+/** The team areas run between the 32-yard lines, from the six-foot border back to the benches. */
+export const BOX = 18, BENCH = HALF_W + 9;
 
 const shade = (hex: string, k: number) => {
   const c = new THREE.Color(hex);
@@ -17,18 +21,46 @@ const shade = (hex: string, k: number) => {
 };
 
 /** The field's texture. `turf` lays synthetic grass: brighter, even, no wear. */
-function paint(team: { name: string; colors: [string, string] }, turf: boolean): HTMLCanvasElement {
+function paint(team: Team, turf: boolean): HTMLCanvasElement {
   const cv = document.createElement("canvas");
   cv.width = LEN * PX; cv.height = WID * PX;
   const g = cv.getContext("2d")!;
   const X = (x: number) => (x + LEN / 2) * PX, Z = (z: number) => (z + WID / 2) * PX;
-  const base = turf ? ["#3f7d3a", "#478a41"] : ["#3d6e2c", "#4a7d35"];
-  g.fillStyle = turf ? "#3a7236" : "#3a6529";
+  const base = turf ? ["#356c31", "#3f7a39"] : ["#325d24", "#426f2f"];
+  // Past the border the apron is a shade darker and worn by traffic.
+  g.fillStyle = turf ? "#2f6230" : "#335a25";
   g.fillRect(0, 0, cv.width, cv.height);
   // Mowing bands, five yards wide, run the length of the field and on into the end zones.
   for (let x = -65; x < 65; x += 5) {
     g.fillStyle = base[((x + 65) / 5) % 2];
     g.fillRect(X(x), Z(-HALF_W - 2), 5 * PX + 1, (HALF_W * 2 + 4) * PX);
+  }
+  // Natural grass wears where the players stand most: between the hashes from 20 to 20, worst at midfield, and
+  // in front of each goal. Soft blotches of thin, tan turf, drawn under the paint.
+  if (!turf) {
+    let w = 11;
+    const r = () => { w = (w * 1103515245 + 12345) >>> 0; return ((w >>> 8) & 65535) / 65536; };
+    const blot = (x: number, z: number, rad: number, a: number) => {
+      const gr = g.createRadialGradient(X(x), Z(z), 0, X(x), Z(z), rad * PX);
+      gr.addColorStop(0, `rgba(122,108,62,${a})`); gr.addColorStop(1, "rgba(122,108,62,0)");
+      g.fillStyle = gr; g.fillRect(X(x - rad), Z(z - rad), rad * 2 * PX, rad * 2 * PX);
+    };
+    for (let i = 0; i < 90; i++) {
+      const x = (r() - 0.5) * 70, z = (r() - 0.5) * 12;
+      blot(x, z, 1.5 + r() * 3.5, (0.16 + r() * 0.2) * (1 - Math.abs(x) / 50));
+    }
+    for (const s of [-1, 1]) for (let i = 0; i < 14; i++) blot(s * (44 + r() * 8), (r() - 0.5) * 8, 1 + r() * 2.5, 0.12 + r() * 0.12);
+  }
+  // The team areas: a white box from the 32 to the 32 on each side, set back from the border, where the benches sit.
+  g.strokeStyle = "#f4f4ef";
+  g.lineWidth = 0.13 * PX;
+  for (const s of [-1, 1]) {
+    const z0 = s * (HALF_W + 2), z1 = s * (BENCH + 2.5);
+    g.strokeRect(X(-BOX), Z(Math.min(z0, z1)), BOX * 2 * PX, Math.abs(z1 - z0) * PX);
+    // The coaches' box: a broken line two yards in from the team area.
+    g.setLineDash([0.6 * PX, 0.5 * PX]);
+    g.beginPath(); g.moveTo(X(-BOX), Z(s * (HALF_W + 4))); g.lineTo(X(BOX), Z(s * (HALF_W + 4))); g.stroke();
+    g.setLineDash([]);
   }
   // End zones in the home color.
   const ez = shade(team.colors[0], 0.9);
@@ -77,6 +109,35 @@ function paint(team: { name: string; colors: [string, string] }, turf: boolean):
       g.restore();
     }
   }
+  // At midfield, the club's own shield: made up for this game (no real logos), the club's letters on its colors.
+  {
+    const [c0, c1] = team.colors;
+    const edge = c1 === c0 ? "#f4f4ef" : c1;
+    g.save();
+    g.translate(X(0), Z(0));
+    const shield = (k: number) => {
+      const w = 4.2 * PX * k, h = 5.0 * PX * k;
+      g.beginPath();
+      g.moveTo(-w, -h); g.lineTo(w, -h); g.lineTo(w, -h * 0.1);
+      g.quadraticCurveTo(w * 0.95, h * 0.7, 0, h * 1.05);
+      g.quadraticCurveTo(-w * 0.95, h * 0.7, -w, -h * 0.1);
+      g.closePath();
+    };
+    g.globalAlpha = 0.92;
+    shield(1.08); g.fillStyle = "#f4f4ef"; g.fill();
+    shield(1.0); g.fillStyle = edge; g.fill();
+    shield(0.86); g.fillStyle = shade(c0, 1); g.fill();
+    g.fillStyle = edge;
+    g.fillRect(-3.6 * PX, -3.1 * PX, 7.2 * PX, 0.55 * PX);
+    g.font = `900 ${3.4 * PX}px "Arial Black", Arial, sans-serif`;
+    g.textAlign = "center"; g.textBaseline = "middle";
+    g.lineWidth = 0.3 * PX; g.strokeStyle = edge;
+    g.strokeText(team.abbr, 0, 0.7 * PX);
+    g.fillStyle = "#f6f6f1";
+    g.fillText(team.abbr, 0, 0.7 * PX);
+    g.restore();
+    g.globalAlpha = 1;
+  }
   // The club's name across each end zone, reading toward the field.
   const word = team.name.toUpperCase();
   for (const s of [-1, 1]) {
@@ -109,9 +170,34 @@ function paint(team: { name: string; colors: [string, string] }, turf: boolean):
   return cv;
 }
 
-export interface FieldParts { group: THREE.Group; texture: THREE.Texture }
+/** A small tile of grass blades, repeated every yard and a half over the painted field. */
+function bladeTile(turf: boolean): THREE.Texture {
+  const c = document.createElement("canvas");
+  c.width = c.height = 256;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#808080"; g.fillRect(0, 0, 256, 256);
+  let w = 3;
+  const r = () => { w = (w * 1103515245 + 12345) >>> 0; return ((w >>> 8) & 65535) / 65536; };
+  for (let i = 0; i < (turf ? 2600 : 4200); i++) {
+    const x = r() * 256, y = r() * 256, len = turf ? 3 + r() * 3 : 4 + r() * 9, a = (r() - 0.5) * 0.9;
+    const v = Math.round(70 + r() * 120);
+    g.strokeStyle = `rgb(${v},${v},${v})`;
+    g.lineWidth = turf ? 1.4 : 1 + r();
+    // Each blade wraps round the tile's edges so the repeat never shows a seam.
+    for (const dx of [-256, 0, 256]) for (const dy of [-256, 0, 256]) {
+      g.beginPath(); g.moveTo(x + dx, y + dy); g.lineTo(x + dx + Math.sin(a) * len, y + dy - Math.cos(a) * len); g.stroke();
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.NoColorSpace;
+  return t;
+}
 
-export function buildField(team: { name: string; colors: [string, string] }, turf: boolean, maxAniso: number): FieldParts {
+export interface FieldParts { group: THREE.Group; texture: THREE.Texture }
+export interface Team { name: string; abbr: string; colors: [string, string] }
+
+export function buildField(team: Team, turf: boolean, maxAniso: number): FieldParts {
   const group = new THREE.Group();
   const texture = new THREE.CanvasTexture(paint(team, turf));
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -119,7 +205,19 @@ export function buildField(team: { name: string; colors: [string, string] }, tur
   texture.generateMipmaps = true;
   const geo = new THREE.PlaneGeometry(LEN, WID);
   geo.rotateX(-Math.PI / 2);
-  const grass = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: texture, roughness: turf ? 0.8 : 0.93, metalness: 0 }));
+  const blades = bladeTile(turf);
+  blades.anisotropy = maxAniso;
+  const mat = new THREE.MeshStandardMaterial({ map: texture, roughness: turf ? 0.8 : 0.93, metalness: 0 });
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.blades = { value: blades };
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D blades;")
+      .replace("#include <map_fragment>", `#include <map_fragment>
+        float bl = texture2D(blades, vMapUv * vec2(${(LEN / 1.5).toFixed(1)}, ${(WID / 1.5).toFixed(1)})).r;
+        float far = texture2D(blades, vMapUv * vec2(${(LEN / 9).toFixed(1)}, ${(WID / 9).toFixed(1)})).r;
+        diffuseColor.rgb *= mix(0.72, 1.2, bl) * mix(0.9, 1.08, far);`);
+  };
+  mat.customProgramCacheKey = () => "grass";
+  const grass = new THREE.Mesh(geo, mat);
   grass.receiveShadow = true;
   group.add(grass);
   // Out past the apron: a wide darker margin so no seam shows under the stands.

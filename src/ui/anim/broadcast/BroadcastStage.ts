@@ -10,6 +10,7 @@ import type { Track } from "../book";
 import { Squad, type Model3D } from "../Players3D";
 import { buildCrowd } from "./crowd";
 import { buildField, HALF_W } from "./field";
+import { buildSidelines } from "./sideline";
 import { buildBowl } from "./stadium";
 
 export interface Setting {
@@ -42,6 +43,9 @@ export class BroadcastStage {
   private squad: Squad;
   private path: { x: Float32Array; z: Float32Array; fov: Float32Array } | null = null;
   private resting: [number, number] = [0, 0];
+  /** The lines the broadcast lays on the field: the line of scrimmage in blue, the line to gain in yellow. */
+  private los: THREE.Mesh;
+  private gain: THREE.Mesh;
 
   constructor(canvas: HTMLCanvasElement, model: Model3D, set: Setting) {
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" }));
@@ -53,7 +57,7 @@ export class BroadcastStage {
     const scene = this.scene;
     const pm = new THREE.PMREMGenerator(r);
     scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environmentIntensity = set.night ? 0.35 : 0.5;
+    scene.environmentIntensity = set.night ? 0.2 : 0.45;
     pm.dispose();
 
     // Sky, haze and light: an afternoon sun, night under the stadium lights, or a roof overhead.
@@ -71,32 +75,52 @@ export class BroadcastStage {
     scene.background = bg;
     scene.fog = new THREE.Fog(indoor ? 0x3b3f46 : set.night ? 0x1a2236 : 0xcfdde8, 220, 700);
 
-    scene.add(new THREE.HemisphereLight(indoor ? 0xf4f1ea : set.night ? 0xbfd0ff : 0xdfeaff, 0x3c4a2e, indoor ? 1.5 : set.night ? 0.8 : 1.1));
-    this.sun = new THREE.DirectionalLight(set.night || indoor ? 0xf3f6ff : 0xfff1dc, indoor ? 2.2 : set.night ? 2.6 : 3.2);
+    // The sky's share of the light is kept low enough that the sun (or the light banks) casts a real shadow; at
+    // night the stands fall away into the dark and the field shines under the lights.
+    scene.add(new THREE.HemisphereLight(indoor ? 0xf4f1ea : set.night ? 0x9fb4ff : 0xdfeaff, 0x3c4a2e, indoor ? 1.2 : set.night ? 0.4 : 0.8));
+    this.sun = new THREE.DirectionalLight(set.night || indoor ? 0xf3f6ff : 0xfff1dc, indoor ? 2.4 : set.night ? 3.0 : 3.6);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.03;
+    this.sun.shadow.radius = 3;
+    this.sun.shadow.intensity = 0.85;
     scene.add(this.sun, this.sun.target);
     if (set.night || indoor) {
       // A second bank of lights from across the field, softer, so nothing goes black on the far side.
-      const fill = new THREE.DirectionalLight(0xe8eeff, indoor ? 1.0 : 1.3);
+      const fill = new THREE.DirectionalLight(0xe8eeff, indoor ? 1.0 : 1.1);
       fill.position.set(-40, 90, -120);
       scene.add(fill);
     }
 
-    const field = buildField({ name: set.homeName, colors: set.homeColors }, set.turf, r.capabilities.getMaxAnisotropy());
+    const field = buildField({ name: set.homeName, abbr: set.home, colors: set.homeColors }, set.turf, r.capabilities.getMaxAnisotropy());
     scene.add(field.group);
     if (set.venue) {
       try {
-        const bowl = buildBowl(set.venue.v, set.venue.c);
+        const bowl = buildBowl(set.venue.v, set.venue.c, set.homeName, set.homeColors);
+        // Under the lights the stands sit in shadow beside the bright field.
+        if (set.night && !indoor) bowl.group.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; m?.color?.multiplyScalar(0.6); });
         if (bowl.roof && !indoor) bowl.roof.visible = set.roof === "retractable" ? false : bowl.roof.visible;
         scene.add(bowl.group);
-        scene.add(buildCrowd(bowl, set.homeColors, set.awayColors, set.fill));
+        const crowd = buildCrowd(bowl, set.homeColors, set.awayColors, set.fill);
+        if (set.night && !indoor) (crowd.material as THREE.MeshStandardMaterial).color.multiplyScalar(0.6);
+        scene.add(crowd);
       } catch {
         // A building that won't draw leaves an open field: the game goes on.
       }
     }
+    scene.add(buildSidelines(set.homeColors, set.awayColors));
+    const stripe = (color: string) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(0.16, HALF_W * 2).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, toneMapped: false }));
+      m.position.y = 0.015;
+      m.visible = false;
+      m.renderOrder = 1;
+      scene.add(m);
+      return m;
+    };
+    this.los = stripe("#2f6dff");
+    this.gain = stripe("#ffd21f");
     this.squad = new Squad(scene, model, { at: spot, fig: 1 / 0.9144, up: 1, stretch: 1, ballSize: 1.15, hd: true });
   }
 
@@ -132,6 +156,16 @@ export class BroadcastStage {
     };
     smooth(x, 0.12); smooth(z, 0.08); smooth(fov, 0.06);
     this.path = { x, z, fov };
+  }
+
+  /** Lays the line of scrimmage and the line to gain (field positions; null hides one), as the broadcast does. */
+  lines(los: number | null, gain: number | null): void {
+    const put = (m: THREE.Mesh, x: number | null) => {
+      m.visible = x !== null && x > 0 && x < 100;
+      if (x !== null) m.position.x = x - 50;
+    };
+    put(this.los, los);
+    put(this.gain, gain);
   }
 
   /** With no play to act out, the camera rests on the ball's spot. */

@@ -228,21 +228,29 @@ function hdKit(colors: [string, string], home: boolean): Kit {
   const pantsColor = (kit.pants as THREE.MeshStandardMaterial).color.clone();
   const trim = new THREE.Color(home ? (light(c1) ? c0 : c1) : c0);
   if (trim.equals(pantsColor)) trim.set(light(c0) ? "#1a1a1a" : "#f4f4f4");
-  const pants = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.72 });
-  pants.onBeforeCompile = (shader) => {
-    shader.uniforms.uTrim = { value: trim };
-    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vRest;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRest = position;");
-    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vRest;\nuniform vec3 uTrim;")
-      .replace("#include <color_fragment>", "#include <color_fragment>\nfloat seam = step(abs(vRest.x + 0.006), 0.017) * step(0.135, abs(vRest.z));\ndiffuseColor.rgb = mix(diffuseColor.rgb, uTrim, seam);");
-  };
-  pants.customProgramCacheKey = () => "hd-pants";
-  kit.pants = pants;
+  const jerseyColor = (kit.jersey as THREE.MeshStandardMaterial).color.clone();
+  // The second color of a two-tone stripe: the jersey's, unless that would vanish against the cloth or the trim.
+  const inner = jerseyColor.equals(pantsColor) || jerseyColor.equals(trim) ? new THREE.Color(light(c0) ? "#1a1a1a" : "#f4f4f4") : jerseyColor;
+  // A stripe down the outside of each leg: the trim color with a thin line of the jersey's down its middle.
+  kit.pants = trimmed(pantsColor, 0.72, "hd-pants", trim, inner,
+    "float d = abs(vRest.x + 0.006); float o = step(d, 0.019) * step(0.135, abs(vRest.z)); float i = step(d, 0.006) * o;");
+  // Sleeves: two bands just above the hem, the classic look of the era.
+  const sleeveColor = (kit.sleeve as THREE.MeshStandardMaterial).color.clone();
+  const band = sleeveColor.equals(trim) ? inner : trim;
+  kit.sleeve = trimmed(sleeveColor, 0.68, "hd-sleeve", band, band,
+    "float y = vRest.y; float o = step(1.0, y) * step(y, 1.022) + step(1.036, y) * step(y, 1.048); float i = 0.0;");
+  // Socks: two stripes round the top, under the pants' hem.
+  const sockColor = (kit.socks as THREE.MeshStandardMaterial).color.clone();
+  const sockBand = sockColor.equals(trim) ? inner : trim;
+  kit.socks = trimmed(sockColor, 0.8, "hd-socks", sockBand, sockBand,
+    "float y = vRest.y; float o = step(0.405, y) * step(y, 0.43) + step(0.445, y) * step(y, 0.462); float i = 0.0;");
   const shell = (kit.helmet as THREE.MeshStandardMaterial).color.clone();
   kit.helmet = new THREE.MeshPhysicalMaterial({ color: shell, roughness: 0.32, metalness: 0.08, clearcoat: 1, clearcoatRoughness: 0.12 });
   kit.stripe = new THREE.MeshPhysicalMaterial({ color: (kit.stripe as THREE.MeshStandardMaterial).color.clone(), roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.12 });
   kit.mask = new THREE.MeshStandardMaterial({ color: (kit.mask as THREE.MeshStandardMaterial).color.clone(), roughness: 0.35, metalness: 0.35 });
-  kit.jersey = new THREE.MeshStandardMaterial({ color: (kit.jersey as THREE.MeshStandardMaterial).color.clone(), roughness: 0.66 });
+  // The jersey: mesh-like cloth with a collar in the trim color round the neck.
+  kit.jersey = trimmed(jerseyColor, 0.66, "hd-jersey", trim.equals(jerseyColor) ? inner : trim, inner,
+    "float o = step(1.585, vRest.y); float i = 0.0;");
   kit.neck = std("#1e1c1b", "neck");
   kit.visor = new THREE.MeshPhysicalMaterial({ color: "#0a0c10", roughness: 0.06, metalness: 0.6, clearcoat: 1 });
   kit.novisor = std("#000", "visor");
@@ -250,21 +258,70 @@ function hdKit(colors: [string, string], home: boolean): Kit {
   return kit;
 }
 
-function numberMaterial(n: number | null, fill: string, edge: string): THREE.Material {
+/**
+ * Cloth with trim: `rule` (GLSL over the rest position `vRest`) sets `o` where the trim color shows and `i`
+ * where the inner color shows over it.
+ */
+function trimmed(color: THREE.Color, roughness: number, key: string, trim: THREE.Color, inner: THREE.Color, rule: string): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ color, roughness });
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uTrim = { value: trim };
+    shader.uniforms.uInner = { value: inner };
+    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vRest;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRest = position;");
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vRest;\nuniform vec3 uTrim;\nuniform vec3 uInner;")
+      .replace("#include <color_fragment>", `#include <color_fragment>\n${rule}\ndiffuseColor.rgb = mix(mix(diffuseColor.rgb, uTrim, clamp(o, 0.0, 1.0)), uInner, clamp(i, 0.0, 1.0));`);
+  };
+  m.customProgramCacheKey = () => key;
+  return m;
+}
+
+const SUFFIX = /^(jr\.?|sr\.?|ii|iii|iv|v)$/i;
+const surname = (full: string) => {
+  const parts = full.trim().split(/\s+/);
+  while (parts.length > 1 && SUFFIX.test(parts[parts.length - 1])) parts.pop();
+  return parts[parts.length - 1].toUpperCase();
+};
+
+/**
+ * The jersey numbers: one texture with the name in a strip across the top and the number below. The back patch
+ * shows both; the chest and shoulder patches show the number only. The model's patches use glTF's texture
+ * layout (v down from the top), so the canvas is not flipped.
+ */
+function numberMaterial(n: number | null, fill: string, edge: string, name: string): THREE.Material {
   const c = document.createElement("canvas");
-  c.width = 128; c.height = 96;
+  c.width = 256; c.height = 220;
   const g = c.getContext("2d")!;
+  g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
   if (n !== null) {
-    g.font = "800 78px 'Arial Narrow', Arial, sans-serif";
-    g.textAlign = "center"; g.textBaseline = "middle";
-    g.lineWidth = 10; g.strokeStyle = edge; g.lineJoin = "round";
-    g.strokeText(String(n), 64, 52);
-    g.fillStyle = fill; g.fillText(String(n), 64, 52);
+    g.font = "800 150px 'Arial Narrow', Arial, sans-serif";
+    g.lineWidth = 16; g.strokeStyle = edge;
+    g.strokeText(String(n), 128, 142);
+    g.fillStyle = fill; g.fillText(String(n), 128, 142);
+  }
+  if (name) {
+    g.font = "800 44px 'Arial Narrow', Arial, sans-serif";
+    const w = g.measureText(name).width, k = Math.min(1, 236 / w);
+    g.save(); g.translate(128, 28); g.scale(k, 1);
+    g.lineWidth = 6; g.strokeStyle = edge; g.strokeText(name, 0, 0);
+    g.fillStyle = fill; g.fillText(name, 0, 0);
+    g.restore();
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
-  return new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.35, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, visible: n !== null });
+  tex.flipY = false;
+  const m = new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.35, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, visible: n !== null });
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying float vBack;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvBack = step(position.x, -0.12);");
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vBack;")
+      .replace("#include <map_fragment>", `vec2 nuv = mix(vec2(vMapUv.x, ${(52 / 220).toFixed(4)} + vMapUv.y * ${(168 / 220).toFixed(4)}), vMapUv, vBack);
+        vec4 sampledDiffuseColor = texture2D(map, nuv);
+        diffuseColor *= sampledDiffuseColor;`);
+  };
+  m.customProgramCacheKey = () => "jersey-num";
+  return m;
 }
 
 // ---- The players on any stage ----
@@ -344,7 +401,8 @@ export class Squad {
         const cl = colors(club);
         const fill = home ? (light(cl[0]) ? "#1a1a1a" : "#ffffff") : cl[0];
         const edge = home ? cl[1] : light(cl[1]) ? cl[0] : cl[1];
-        num = numberMaterial(slot?.number ?? null, fill, edge);
+        const who = slot?.id ? PLAYER_BY_ID[slot.id] : undefined;
+        num = numberMaterial(slot?.number ?? null, fill, edge, W.hd && who?.name ? surname(who.name) : "");
       }
       // About a third of players wear a tinted visor; the rest show the dark of the helmet's face opening.
       const visor = team !== 2 && hash(slot?.number ?? i, 31 + (slot?.id ? slot.id.length : 0)) < 0.35;
