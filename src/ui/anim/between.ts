@@ -34,7 +34,7 @@ export function withBetween(t: Track): Track {
   const far = Math.max(...t.pos.map((p, i) => Math.hypot(p[0] - start[i][0], p[1] - start[i][1])));
   const walk = Math.max(1.2, far / PACE);
   const pre = Math.round((HUDDLE + walk + SET) * R);
-  const post = t.then ? 0 : Math.round(AFTER * R);
+  const post = Math.round(AFTER * R);
   const n = pre + n0 + post;
 
   const pos: Float32Array[] = [], dist: Float32Array[] = [], act: Uint8Array[] = [], face: Int8Array[] = [];
@@ -108,4 +108,37 @@ export function worthReplay(t: Track): boolean {
   if (t.team[who] === 1) return true;
   if (t.team[who] !== 0) return false;
   return (t.pos[who][t.playEnd * 2] - t.ball[t.snapAt * 3]) * t.dir >= 20;
+}
+
+/** The moment a play turns, for the crowd and the graphics: which side it favors (0 the offense, 1 the defense), how much, when, and the man who made it. */
+export interface Moment { side: 0 | 1 | null; size: number; at: number; hero: number }
+
+/**
+ * Reads the result the feed gives the play (its label: "Touchdown", "Interception", "Sack · loss of 7", "First
+ * down · 12 yards", ...) against the track: a takeaway turns the moment the defense has the ball, anything else
+ * shortly before the play ends.
+ */
+export function moment(t: Track, label: string): Moment {
+  const frames = t.pos[0].length / 2;
+  const start = t.snapAt ?? 0, end = t.playEnd ?? frames - 1;
+  let took = -1, hero = -1;
+  for (let f = start; f <= end; f++) {
+    const h = t.holder[f];
+    if (h < 0) continue;
+    if (t.team[h] === 1 && took < 0) took = f;
+    hero = h;
+  }
+  const late = Math.max(start, end - Math.round(t.rate * 0.6));
+  const big = worthReplay(t);
+  const by = (side: 0 | 1, size: number): Moment => ({ side, size, at: side === 1 && took >= 0 ? took : late, hero });
+  if (took >= 0 && /Touchdown|Interception|Fumble|Turnover|Blocked/.test(label)) return by(1, 1);
+  if (/Touchdown/.test(label)) return by(0, 1);
+  if (/Interception|Fumble|Turnover|Blocked/.test(label)) return by(1, 1);
+  if (/Safety/.test(label)) return by(1, 0.9);
+  if (/^Sack/.test(label)) return by(1, 0.55);
+  if (/No good/.test(label)) return by(1, 0.6);
+  if (/Field goal/.test(label)) return by(0, 0.7);
+  if (big) return by(0, 0.85);
+  if (/^First down/.test(label)) return by(0, 0.5);
+  return { side: null, size: 0, at: late, hero };
 }

@@ -35,6 +35,7 @@ export function broadcastSetting(game: GameState, g: ScheduledGame, home: string
     return {
       home, away, homeName: TEAM_BY_ID[home]?.name ?? home, homeColors: colors(home), awayColors: colors(away),
       venue, roof, turf: /turf|synthetic|artificial/i.test(surface), night: g.timeET >= "18:00", fill: crowdShare(game, g, stadium?.capacity),
+      precip: roof === "dome" || weather?.indoor ? "none" : weather?.precip ?? "none", wind: weather?.indoor ? 0 : weather?.wind ?? 0,
     };
   } catch {
     return null;

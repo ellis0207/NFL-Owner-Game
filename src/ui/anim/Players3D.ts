@@ -254,6 +254,8 @@ export function plan(t: Track, i: number, seed: number, stretch = SIN): Plan {
 const hex = (c: string) => new THREE.Color(c);
 const light = (c: string) => { const x = new THREE.Color(c); return x.r * 0.3 + x.g * 0.59 + x.b * 0.11 > 0.55; };
 const SKIN = ["#8d5524", "#c68642", "#e0ac69", "#f1c27d", "#5a3825"];
+/** Officials' hair: dark, brown, and the grey of men who have worked a few seasons. */
+const REF_HAIR = ["#1b1512", "#2a1f18", "#3b2a1d", "#6b6660", "#8d8a85"];
 
 interface Kit { [mat: string]: THREE.Material }
 
@@ -279,8 +281,39 @@ function teamKit(colors: [string, string], home: boolean): Kit {
   return kit;
 }
 
+/**
+ * The broadcast model's face under an official's cap (helmets hide every player's): short hair round the back and
+ * sides, brows, eyes and a mouth painted over the skin by where each point sits on the head at rest (metres; x
+ * forward, y up, z to the side; the eyes sit about 1.745 m up, 3 cm either side of the middle).
+ */
+function officialHead(skin: string, hair: string): THREE.MeshStandardMaterial {
+  const m = std(skin, "head");
+  const hairColor = hex(hair);
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.hairColor = { value: hairColor };
+    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vRest;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRest = position;");
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vRest;\nuniform vec3 hairColor;")
+      .replace("#include <color_fragment>", `#include <color_fragment>
+        float x = vRest.x, y = vRest.y, z = abs(vRest.z);
+        float front = step(0.14, x);
+        float hairMask = max(step(1.795, y), max(step(x, 0.03) * step(1.69, y), step(x, 0.1) * step(1.765, y) * step(0.07, z)));
+        float brow = front * step(1.758, y) * step(y, 1.768) * step(0.013, z) * step(z, 0.05);
+        float e = length(vec2((y - 1.745) / 0.0065, (z - 0.032) / 0.0115));
+        float eye = front * step(e, 1.0);
+        float pupil = front * step(length(vec2(y - 1.745, z - 0.032)), 0.0042);
+        float mouth = step(0.155, x) * step(1.663, y) * step(y, 1.67) * step(z, 0.02);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.62, 0.42, 0.4), mouth);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.84, 0.8), eye);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.08, 0.06, 0.05), pupil);
+        diffuseColor.rgb = mix(diffuseColor.rgb, hairColor, max(hairMask, brow));`);
+  };
+  m.customProgramCacheKey = () => "ref-head";
+  return m;
+}
+
 /** Officials: black and white stripes, black trousers, a cap (white for the referee) and no helmet. */
-function officialKit(chief: boolean, skin: string): Kit {
+function officialKit(chief: boolean, skin: string, hd = false, hair = "#2a1f18"): Kit {
   const stripes = std("#ffffff", "jersey");
   stripes.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vRest;")
@@ -289,7 +322,7 @@ function officialKit(chief: boolean, skin: string): Kit {
       .replace("#include <color_fragment>", "#include <color_fragment>\nfloat a = atan(vRest.z, vRest.x) * 7.0 / 3.14159;\ndiffuseColor.rgb *= mix(0.06, 1.0, step(0.5, fract(a)));");
   };
   const kit: Kit = { jersey: stripes, sleeve: stripes, pants: std("#121314", "pants"), socks: std("#121314", "socks"), shoe: std("#0d0d0d", "shoe"),
-    glove: std(skin, "glove"), head: std(skin, "head"), neck: std(skin, "neck"), cap: std(chief ? "#f6f6f6" : "#141414", "cap") };
+    glove: std(skin, "glove"), head: hd ? officialHead(skin, hair) : std(skin, "head"), neck: std(skin, "neck"), cap: std(chief ? "#f6f6f6" : "#141414", "cap") };
   for (const hide of ["helmet", "stripe", "mask", "face", "num", "visor", "novisor"]) { kit[hide] = std("#000", hide); kit[hide].visible = false; }
   return kit;
 }
@@ -468,9 +501,12 @@ export class Squad {
       const home = team === 0 ? offenseHome : !offenseHome;
       const club = team === 2 ? "" : teams[team as 0 | 1];
       const slot = track.slot[i];
-      const skin = SKIN[Math.floor(hash(seed, i) * SKIN.length)];
+      // Officials keep the same faces from play to play (counted from the end of the track, where they stand).
+      const crew = track.pos.length - 1 - i;
+      const skin = SKIN[Math.floor((team === 2 ? hash(crew, 41) : hash(seed, i)) * SKIN.length)];
+      const hair = REF_HAIR[Math.floor(hash(crew, 43) * REF_HAIR.length)];
       const kit = team === 2
-        ? this.kit(`ref|${i === track.pos.length - 1}|${skin}|${W.hd ? 1 : 0}`, () => officialKit(i === track.pos.length - 1, skin))
+        ? this.kit(`ref|${crew === 0}|${skin}|${hair}|${W.hd ? 1 : 0}`, () => officialKit(crew === 0, skin, W.hd, hair))
         : this.kit(`${club}|${home}|${W.hd ? 1 : 0}`, () => (W.hd ? hdKit : teamKit)(colors(club), home));
       const model = SkeletonUtils.clone(this.model.scene);
       let num: THREE.Material | null = null;

@@ -8,10 +8,11 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import type { LabConfig, LabVenue } from "../../../lab/types";
 import type { Track } from "../book";
 import { Squad, type Model3D } from "../Players3D";
-import { buildCrowd } from "./crowd";
+import { buildCrowd, type CrowdMood } from "./crowd";
 import { buildField, HALF_W } from "./field";
 import { buildSidelines } from "./sideline";
 import { buildBowl } from "./stadium";
+import { buildWeather, type Precip, type WeatherLayer } from "./weather";
 
 export interface Setting {
   home: string;
@@ -27,7 +28,18 @@ export interface Setting {
   night: boolean;
   /** Share of seats filled. */
   fill: number;
+  /** The game's weather at kickoff (none under a roof) and the wind in miles an hour. */
+  precip: Precip;
+  wind: number;
 }
+
+/** How much the view draws, for the owner's device: High is the full broadcast, Low the lightest that still looks right. */
+export type Quality = "high" | "standard" | "low";
+export const QUALITY: Record<Quality, { ratio: number; aa: boolean; shadow: number; fans: number; drops: number }> = {
+  high: { ratio: 2, aa: true, shadow: 2048, fans: 3, drops: 1 },
+  standard: { ratio: 1.5, aa: true, shadow: 1024, fans: 2, drops: 0.6 },
+  low: { ratio: 1, aa: false, shadow: 0, fans: 1, drops: 0.35 },
+};
 
 /** A spot on the field (yards from the away goal line; yards across from the middle, toward the far sideline) in scene yards. */
 export const spot = (x: number, y: number): [number, number] => [x - 50, -y];
@@ -46,16 +58,22 @@ export class BroadcastStage {
   private dir = 1;
   /** The replay camera: low behind the end zone the offense was heading for, looking back up the field at the ball. */
   replay = false;
+  private weather: WeatherLayer | null = null;
+  private mood: CrowdMood | null = null;
+  private ratioCap: number;
+  private looking = new THREE.Vector3();
   /** The lines the broadcast lays on the field: the line of scrimmage in blue, the line to gain in yellow. */
   private los: THREE.Mesh;
   private gain: THREE.Mesh;
 
-  constructor(canvas: HTMLCanvasElement, model: Model3D, set: Setting) {
-    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" }));
+  constructor(canvas: HTMLCanvasElement, model: Model3D, set: Setting, quality: Quality = "high") {
+    const q = QUALITY[quality];
+    this.ratioCap = q.ratio;
+    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: q.aa, powerPreference: "high-performance" }));
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.toneMapping = THREE.ACESFilmicToneMapping;
     r.toneMappingExposure = set.night ? 1.05 : 1.0;
-    r.shadowMap.enabled = true;
+    r.shadowMap.enabled = q.shadow > 0;
     r.shadowMap.type = THREE.PCFShadowMap;
     const scene = this.scene;
     const pm = new THREE.PMREMGenerator(r);
@@ -63,31 +81,38 @@ export class BroadcastStage {
     scene.environmentIntensity = set.night ? 0.2 : 0.45;
     pm.dispose();
 
-    // Sky, haze and light: an afternoon sun, night under the stadium lights, or a roof overhead.
+    // Sky, haze and light: an afternoon sun, night under the stadium lights, or a roof overhead; rain and snow bring
+    // a grey sky, thicker haze and a softer sun.
     const indoor = set.roof === "dome";
+    const precip: Precip = indoor ? "none" : set.precip;
+    const grey = precip !== "none";
     const sky = document.createElement("canvas");
     sky.width = 4; sky.height = 256;
     const sg = sky.getContext("2d")!;
     const grad = sg.createLinearGradient(0, 0, 0, 256);
     if (indoor) { grad.addColorStop(0, "#2a2d33"); grad.addColorStop(1, "#4a4e55"); }
     else if (set.night) { grad.addColorStop(0, "#05080f"); grad.addColorStop(0.7, "#121a2b"); grad.addColorStop(1, "#253049"); }
+    else if (grey) { grad.addColorStop(0, "#6d747d"); grad.addColorStop(0.65, "#9aa1a9"); grad.addColorStop(1, "#c3c8cd"); }
     else { grad.addColorStop(0, "#5b8fcf"); grad.addColorStop(0.65, "#a9c8e6"); grad.addColorStop(1, "#dfe8ee"); }
     sg.fillStyle = grad; sg.fillRect(0, 0, 4, 256);
     const bg = new THREE.CanvasTexture(sky);
     bg.colorSpace = THREE.SRGBColorSpace;
     scene.background = bg;
-    scene.fog = new THREE.Fog(indoor ? 0x3b3f46 : set.night ? 0x1a2236 : 0xcfdde8, 220, 700);
+    scene.fog = grey
+      ? new THREE.Fog(set.night ? 0x2a3040 : precip === "snow" ? 0xc9ced4 : 0xa4abb3, precip === "snow" ? 70 : 110, precip === "snow" ? 330 : 420)
+      : new THREE.Fog(indoor ? 0x3b3f46 : set.night ? 0x1a2236 : 0xcfdde8, 220, 700);
 
     // The sky's share of the light is kept low enough that the sun (or the light banks) casts a real shadow; at
     // night the stands fall away into the dark and the field shines under the lights.
     scene.add(new THREE.HemisphereLight(indoor ? 0xf4f1ea : set.night ? 0x9fb4ff : 0xdfeaff, 0x3c4a2e, indoor ? 1.2 : set.night ? 0.4 : 0.8));
-    this.sun = new THREE.DirectionalLight(set.night || indoor ? 0xf3f6ff : 0xfff1dc, indoor ? 2.4 : set.night ? 3.0 : 3.6);
-    this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun = new THREE.DirectionalLight(set.night || indoor || grey ? 0xf3f6ff : 0xfff1dc, indoor ? 2.4 : set.night ? 3.0 : grey ? 2.2 : 3.6);
+    this.sun.castShadow = q.shadow > 0;
+    this.sun.shadow.mapSize.set(q.shadow || 512, q.shadow || 512);
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.03;
     this.sun.shadow.radius = 3;
-    this.sun.shadow.intensity = 0.85;
+    // Under cloud the shadows go faint, as they do on a grey afternoon.
+    this.sun.shadow.intensity = grey && !set.night ? 0.45 : 0.85;
     scene.add(this.sun, this.sun.target);
     if (set.night || indoor) {
       // A second bank of lights from across the field, softer, so nothing goes black on the far side.
@@ -96,7 +121,8 @@ export class BroadcastStage {
       scene.add(fill);
     }
 
-    const field = buildField({ name: set.homeName, abbr: set.home, colors: set.homeColors }, set.turf, r.capabilities.getMaxAnisotropy());
+    const field = buildField({ name: set.homeName, abbr: set.home, colors: set.homeColors }, set.turf, r.capabilities.getMaxAnisotropy(),
+      { wet: precip === "rain" ? 1 : 0, snow: precip === "snow" ? 1 : 0 });
     scene.add(field.group);
     if (set.venue) {
       try {
@@ -105,14 +131,17 @@ export class BroadcastStage {
         if (set.night && !indoor) bowl.group.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; m?.color?.multiplyScalar(0.6); });
         if (bowl.roof && !indoor) bowl.roof.visible = set.roof === "retractable" ? false : bowl.roof.visible;
         scene.add(bowl.group);
-        const crowd = buildCrowd(bowl, set.homeColors, set.awayColors, set.fill);
-        if (set.night && !indoor) (crowd.material as THREE.MeshStandardMaterial).color.multiplyScalar(0.6);
-        scene.add(crowd);
+        const crowd = buildCrowd(bowl, set.homeColors, set.awayColors, set.fill, q.fans);
+        if (set.night && !indoor) (crowd.mesh.material as THREE.MeshStandardMaterial).color.multiplyScalar(0.6);
+        scene.add(crowd.mesh);
+        this.mood = crowd.mood;
       } catch {
         // A building that won't draw leaves an open field: the game goes on.
       }
     }
     scene.add(buildSidelines(set.homeColors, set.awayColors));
+    this.weather = buildWeather(precip, set.wind, set.night, q.drops);
+    if (this.weather) scene.add(this.weather.object);
     const stripe = (color: string) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(0.16, HALF_W * 2).rotateX(-Math.PI / 2),
         new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, toneMapped: false }));
@@ -196,11 +225,13 @@ export class BroadcastStage {
       const ex = this.dir * 76, far = Math.max(14, Math.abs(ex - cx));
       cam.fov = Math.min(42, Math.max(7, (2 * Math.atan(11 / far) * 180) / Math.PI));
       cam.position.set(ex, 11, cz * 0.5 + 7);
-      cam.lookAt(cx, 1.2, cz);
+      this.looking.set(cx, 1.2, cz);
+      cam.lookAt(this.looking);
     } else {
       cam.fov = fov;
       cam.position.set(cx * 0.94, HIGH, HALF_W + BACK);
-      cam.lookAt(cx, 0, cz - 2);
+      this.looking.set(cx, 0, cz - 2);
+      cam.lookAt(this.looking);
     }
     cam.updateProjectionMatrix();
     // The sun (or the light banks) high over the near side, its shadow box over what is on show.
@@ -213,13 +244,14 @@ export class BroadcastStage {
 
   draw(s: number, cssW: number, cssH: number, dpr: number): void {
     const r = this.renderer;
-    const ratio = Math.min(2, dpr);
+    const ratio = Math.min(this.ratioCap, dpr);
     if (r.getPixelRatio() !== ratio) r.setPixelRatio(ratio);
     const size = r.getSize(new THREE.Vector2());
     if (size.x !== cssW || size.y !== cssH) r.setSize(cssW, cssH, false);
     this.camera.aspect = cssW / Math.max(1, cssH);
     this.squad.pose(s);
     this.aim(s);
+    if (this.weather) this.weather.update(performance.now() / 1000, this.camera.position, this.looking);
     r.render(this.scene, this.camera);
   }
 
@@ -235,8 +267,17 @@ export class BroadcastStage {
 
   down(i: number, s: number): boolean { return this.squad.down(i, s); }
 
+  /** How worked up each side's fans are (0 calm to 1 on their feet and jumping), on the given clock in seconds. */
+  crowd(home: number, away: number, sec: number): void {
+    if (!this.mood) return;
+    this.mood.home.value = home;
+    this.mood.away.value = away;
+    this.mood.time.value = sec;
+  }
+
   dispose(): void {
     this.squad.dispose();
+    this.weather?.dispose();
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh;
       if (m.geometry) m.geometry.dispose();

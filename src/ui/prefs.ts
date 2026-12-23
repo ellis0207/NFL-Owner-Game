@@ -20,6 +20,8 @@ export interface Prefs {
   pinned: string[];
   /** Sound cues (results, achievements, the crowd on the field view): off, low or full. */
   sound: "off" | "low" | "full";
+  /** How much the new view draws: the full broadcast, or lighter for a slower device. */
+  quality: "high" | "standard" | "low";
   /** Season recaps already shown, as "seed:season", so each one opens once. */
   recaps: string[];
   /** The last version whose "what's new" notice this viewer has seen. */
@@ -27,7 +29,7 @@ export interface Prefs {
 }
 
 const KEY = "nfl-owner-prefs";
-const DEFAULTS: Prefs = { textSize: 1, contrast: "normal", hidden: [], followGames: true, animate: true, broadcast: false, navClosed: [], theme: "auto", rosterView: "board", pinned: [], sound: "low", recaps: [], seenVersion: "" };
+const DEFAULTS: Prefs = { textSize: 1, contrast: "normal", hidden: [], followGames: true, animate: true, broadcast: false, navClosed: [], theme: "auto", rosterView: "board", pinned: [], sound: "low", quality: "high", recaps: [], seenVersion: "" };
 
 export function readPrefs(): Prefs {
   try {

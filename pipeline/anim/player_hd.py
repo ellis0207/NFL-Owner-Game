@@ -417,18 +417,21 @@ def gear(D, W, bones):
             patch((0, s * 0.19, pad_z), (0, -1, 0), (1, 0, 0), 0.1, 0.085)
 
     P.MATERIALS.setdefault("visor", (0.05, 0.05, 0.06))
-    return P._piece("gear", build, names), float(hc[2])
+    return P._piece("gear", build, names), (hc, half, float(hi[2]))
 
 
-def cap(head_z):
-    """An official's cap, sat on the head."""
-    dz = head_z - 1.76
+def cap(head):
+    """An official's cap, fitted to the head: a crown over the top of the skull and a brim over the brow."""
+    hc, half, top = head
+    cx, cz = float(hc[0]), top - 0.075
+    rx, ry = float(half[0]) * 1.06, float(half[1]) * 1.1
 
     def build(bm, uv):
-        topc = P._sphere(bm, (0.01, 0, 1.79 + dz), (0.115, 0.105, 0.08), 18, 10, keep=lambda c: c.z > 1.77 + dz)
-        for f in topc:
+        crown = P._sphere(bm, (cx, 0, cz), (rx, ry, 0.088), 20, 12, keep=lambda c: c.z > cz - 0.012)
+        for f in crown:
             f.material_index = 0
-        b = P._quad(bm, [(0.08, -0.085, 1.775 + dz), (0.2, -0.07, 1.765 + dz), (0.2, 0.07, 1.765 + dz), (0.08, 0.085, 1.775 + dz)])
+        front, lip = cx + rx * 0.82, cx + rx + 0.075
+        b = P._quad(bm, [(front, -ry * 0.82, cz - 0.004), (lip, -ry * 0.62, cz - 0.022), (lip, ry * 0.62, cz - 0.022), (front, ry * 0.82, cz - 0.004)])
         b.material_index = 0
     return P._piece("cap", build, ["cap"])
 
@@ -449,14 +452,16 @@ def build(mh, decimate=0.7):
         bpy.context.view_layer.objects.active = body
         dm = body.modifiers.new("lighter", "DECIMATE")
         dm.ratio = decimate
-        # Only the head, which a helmet hides on every player, gives up detail; the uniform's hems stay straight.
+        # The body gives up detail where it is smooth; the head keeps all of its own, because the officials wear
+        # caps, not helmets, and a thinned head reads as a lump on the broadcast.
         dm.vertex_group = "head"
+        dm.invert_vertex_group = True
         dm.vertex_group_factor = 10.0
         bpy.ops.object.modifier_move_to_index(modifier="lighter", index=0)
         bpy.ops.object.modifier_apply(modifier="lighter")
-    g, head_z = gear(D, W, bones)
+    g, head = gear(D, W, bones)
     P.skin(g, arm, rigid=lambda p: "head" if p.z > bones[ORDER.index("neck")][1][2] + 0.05 else "chest")
-    c = cap(head_z)
+    c = cap(head)
     P.skin(c, arm, rigid=lambda p: "head")
     ball = P.football()
     ball.location = (0, 1.2, 0.3)
