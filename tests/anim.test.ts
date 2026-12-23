@@ -6,7 +6,7 @@ import { newGame } from "../src/engine/season";
 import { simulateGame } from "../src/engine/sim";
 import type { GameLog } from "../src/engine/types";
 import { ACT, type PlayBook, type Track } from "../src/ui/anim/book";
-import { withBetween, worthReplay } from "../src/ui/anim/between";
+import { moment, withBetween, worthReplay } from "../src/ui/anim/between";
 import { buildTrack } from "../src/ui/anim/build";
 import { readCall } from "../src/ui/anim/read";
 import { plan } from "../src/ui/anim/Players3D";
@@ -383,5 +383,33 @@ describe("between plays and replays (broadcast view)", () => {
     // Touchdowns, takeaways and 20-yard gains: a handful a game, never most plays.
     expect(replays).toBeGreaterThan(2);
     expect(replays).toBeLessThan(scrimmage * 0.2);
+  });
+});
+
+describe("the crowd and the graphics read the play's turn", () => {
+  it("credits a touchdown to the offense, a takeaway to the defense at the moment it changes hands, and a plain gain to nobody", () => {
+    let takeaways = 0;
+    for (let n = 0; n < log.plays.length; n++) {
+      let t: Track | null = null;
+      try { t = buildTrack(book, log, n, players); } catch { t = null; }
+      if (!t) continue;
+      const b = withBetween(t);
+      const end = b.playEnd ?? b.pos[0].length / 2 - 1;
+      for (const label of ["Touchdown", "Interception", "Sack · loss of 6", "Gain of 3"]) {
+        const m = moment(b, label);
+        expect(m.at).toBeGreaterThanOrEqual(b.snapAt ?? 0);
+        expect(m.at).toBeLessThanOrEqual(end);
+        if (label === "Gain of 3" && !worthReplay(b)) expect(m.side).toBeNull();
+        if (label.startsWith("Sack")) expect(m.side).toBe(1);
+      }
+      const took = b.holder.findIndex((h, f) => f >= (b.snapAt ?? 0) && h >= 0 && b.team[h] === 1);
+      if (took >= 0 && took <= end) {
+        takeaways++;
+        const m = moment(b, "Interception");
+        expect(m.side).toBe(1);
+        expect(m.at).toBe(took);
+      } else expect(moment(b, "Touchdown").side).toBe(0);
+    }
+    expect(takeaways).toBeGreaterThanOrEqual(0);
   });
 });

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef } from "react";
-import { withBetween, worthReplay } from "./between";
+import { moment, withBetween, worthReplay } from "./between";
 import type { Track } from "./book";
 import type { Model3D } from "./Players3D";
-import { BroadcastStage, type Setting } from "./broadcast/BroadcastStage";
+import { BroadcastStage, type Quality, type Setting } from "./broadcast/BroadcastStage";
 
 interface Props {
   model: Model3D;
@@ -20,13 +20,19 @@ interface Props {
   onEnd: () => void;
   /** Called when the 3D stage can't be built on this device, with the reason. */
   onFail?: (why: string) => void;
+  quality?: Quality;
+  /** What the broadcast graphics say about the snap on screen: the down and distance, where the ball is, and the feed's word on how the play ended. */
+  info?: { situation: string | null; spot: string; late: boolean; result: string };
 }
+
+/** A label's headline: "First down · 12 yards" shows as FIRST DOWN. */
+const headline = (label: string) => label.split(" · ")[0].toUpperCase();
 
 /**
  * The broadcast view of the field: the play in 3D in the home club's building, from the press box. Names ride
  * over the men on the ball, as on the field view; the call on a flag or a kick shows over the top.
  */
-export function BroadcastField({ model, setting, teams, offenseHome, track: play, ball, toGain, playing, speed, onEnd, onFail }: Props) {
+export function BroadcastField({ model, setting, teams, offenseHome, track: play, ball, toGain, playing, speed, onEnd, onFail, quality = "high", info }: Props) {
   // The play with the huddle and the walk to the line before it, and the drift back after the whistle.
   const track = useMemo(() => (play ? withBetween(play) : null), [play]);
   const gl = useRef<HTMLCanvasElement>(null);
@@ -38,10 +44,10 @@ export function BroadcastField({ model, setting, teams, offenseHome, track: play
   fail.current = onFail;
   const rate = useRef(speed);
   rate.current = speed;
-  const key = `${setting.home}|${setting.away}|${setting.night}|${setting.roof}`;
+  const key = `${setting.home}|${setting.away}|${setting.night}|${setting.roof}|${setting.precip}|${quality}`;
   useEffect(() => {
     if (!gl.current) return;
-    try { stage.current = new BroadcastStage(gl.current, model, setting); } catch (e) {
+    try { stage.current = new BroadcastStage(gl.current, model, setting, quality); } catch (e) {
       stage.current = null;
       fail.current?.(e instanceof Error ? e.message : String(e));
     }
@@ -56,9 +62,25 @@ export function BroadcastField({ model, setting, teams, offenseHome, track: play
     if (track) st.setTrack(track, teams, offenseHome, Math.round(track.dur * 977 + track.pos.length * 31 + track.pos[0][0] * 13));
     else st.rest(ball);
     const frames = track ? track.pos[0].length / 2 : 1;
+    const offC = offenseHome ? setting.homeColors : setting.awayColors, defC = offenseHome ? setting.awayColors : setting.homeColors;
+    const mo = track && info?.result ? moment(track, info.result) : null;
+    // The crowd: murmuring between plays, the defense's fans up on a late down, and the side the play went for
+    // on its feet (jumping, on a big one) from the moment it turned.
+    const moodAt = (f: number): [number, number] => {
+      let off = 0.12, def = 0.12;
+      if (track?.snapAt !== undefined && f < track.snapAt && info?.late) def = 0.3 + 0.35 * Math.min(1, f / track.snapAt);
+      if (track && mo && mo.side !== null && f >= mo.at) {
+        const k = Math.min(1, (f - mo.at) / (track.rate * 0.5)) * mo.size;
+        if (mo.side === 0) { off = Math.max(off, k); def = 0.04; } else { def = Math.max(def, k); off = 0.04; }
+      }
+      return offenseHome ? [off, def] : [def, off];
+    };
+    let inReplay = false;
     const draw = (sec: number) => {
       const dpr = window.devicePixelRatio || 1;
       const w = glc.clientWidth, h = glc.clientHeight;
+      const [hm, am] = moodAt(track ? Math.round(sec * track.rate) : 0);
+      st.crowd(hm, am, performance.now() / 1000);
       st.draw(sec, w, h, dpr);
       const cw = Math.round(w * dpr), ch = Math.round(h * dpr);
       if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
@@ -92,7 +114,66 @@ export function BroadcastField({ model, setting, teams, offenseHome, track: play
         g.fillText(text, cx, 20.5);
         g.textBaseline = "alphabetic";
       }
+      graphics(f, w, h);
     };
+    // The broadcast's own graphics: the down and distance as the teams come to the line, the result as the play
+    // ends, and on a replay the man who made it.
+    const graphics = (f: number, w: number, h: number) => {
+      if (!track || !info) return;
+      const R = track.rate;
+      g.save();
+      g.textBaseline = "middle";
+      if (info.situation && track.snapAt !== undefined && f < track.snapAt && f > R * 0.3) {
+        const k = Math.min(1, (f - R * 0.3) / (R * 0.3), (track.snapAt - f) / (R * 0.3));
+        g.globalAlpha = k;
+        const main = info.situation.toUpperCase(), sub = info.spot;
+        g.font = "800 16px system-ui, sans-serif";
+        const mw = g.measureText(main).width;
+        g.font = "600 12px system-ui, sans-serif";
+        const sw = sub ? g.measureText(sub).width + 18 : 0;
+        const bw = 58 + mw + 24 + sw, x = (w - bw) / 2 + (1 - k) * 30, y = h - 46;
+        g.fillStyle = "rgb(12 14 20 / 0.88)"; g.beginPath(); g.roundRect(x, y, bw, 32, 4); g.fill();
+        g.fillStyle = offC[0]; g.beginPath(); g.roundRect(x, y, 52, 32, [4, 0, 0, 4]); g.fill();
+        g.fillStyle = offC[1]; g.fillRect(x + 50, y, 3, 32);
+        g.textAlign = "center"; g.font = "800 13px system-ui, sans-serif";
+        g.fillStyle = "#fff"; g.lineWidth = 3; g.strokeStyle = "rgb(0 0 0 / 0.5)";
+        g.strokeText(teams[0], x + 26, y + 16.5); g.fillText(teams[0], x + 26, y + 16.5);
+        g.textAlign = "left"; g.font = "800 16px system-ui, sans-serif"; g.fillStyle = "#ffd400";
+        g.fillText(main, x + 66, y + 16.5);
+        if (sub) { g.font = "600 12px system-ui, sans-serif"; g.fillStyle = "#d8dde6"; g.fillText(sub, x + 66 + mw + 18, y + 16.5); }
+      }
+      const shown = mo && mo.side !== null && mo.size >= 0.5;
+      const after = track.playEnd !== undefined ? track.playEnd + R * 0.15 : frames - R * 0.9;
+      if (shown && !inReplay && f >= after) {
+        const k = Math.min(1, (f - after) / (R * 0.25));
+        const c = mo!.side === 0 ? offC : defC;
+        const text = headline(info.result);
+        g.font = "italic 900 30px system-ui, sans-serif";
+        const tw = g.measureText(text).width + 60, cy = h * 0.3;
+        g.translate(w / 2, cy); g.scale(0.6 + 0.4 * k, 0.6 + 0.4 * k); g.globalAlpha = k;
+        g.beginPath(); g.moveTo(-tw / 2 + 14, -24); g.lineTo(tw / 2 + 14, -24); g.lineTo(tw / 2 - 14, 24); g.lineTo(-tw / 2 - 14, 24); g.closePath();
+        g.fillStyle = c[0]; g.fill(); g.lineWidth = 4; g.strokeStyle = c[1]; g.stroke();
+        g.textAlign = "center"; g.fillStyle = "#fff"; g.lineWidth = 4; g.strokeStyle = "rgb(0 0 0 / 0.55)";
+        g.strokeText(text, 0, 2); g.fillText(text, 0, 2);
+        g.setTransform(dpr(), 0, 0, dpr(), 0, 0);
+      }
+      const who = mo && mo.hero >= 0 ? track.slot[mo.hero] : null;
+      if (inReplay && who?.name && mo!.size >= 0.8) {
+        const c = track.team[mo!.hero] === 0 ? offC : defC;
+        const line1 = `${who.number ?? ""} ${who.name}`.trim().toUpperCase(), line2 = info.result;
+        g.globalAlpha = 1; g.textAlign = "left";
+        g.font = "800 17px system-ui, sans-serif";
+        const w1 = g.measureText(line1).width;
+        g.font = "600 12px system-ui, sans-serif";
+        const bw = Math.max(w1, g.measureText(line2).width) + 34, x = 10, y = h - 92;
+        g.fillStyle = "rgb(12 14 20 / 0.9)"; g.beginPath(); g.roundRect(x, y, bw, 50, 4); g.fill();
+        g.fillStyle = c[0]; g.fillRect(x, y, 8, 50);
+        g.fillStyle = "#fff"; g.font = "800 17px system-ui, sans-serif"; g.fillText(line1, x + 20, y + 17);
+        g.fillStyle = "#c9d1dc"; g.font = "600 12px system-ui, sans-serif"; g.fillText(line2, x + 20, y + 36);
+      }
+      g.restore();
+    };
+    const dpr = () => window.devicePixelRatio || 1;
     if (playing && track) {
       // A big play is shown again from the end zone, slowed down, between two wipes in the offense's colors.
       const replay = worthReplay(track);
@@ -117,7 +198,7 @@ export function BroadcastField({ model, setting, teams, offenseHome, track: play
       };
       const WIPE = 0.45, SLOW = 0.6;
       let raf = 0, last = performance.now(), s = 0, r = -1, ended = false;
-      const finish = () => { st.replay = false; if (!ended) { ended = true; done.current(); } };
+      const finish = () => { st.replay = false; inReplay = false; if (!ended) { ended = true; done.current(); } };
       const tick = (now: number) => {
         const dt = Math.min(0.1, (now - last) / 1000) * rate.current;
         last = now;
@@ -133,6 +214,7 @@ export function BroadcastField({ model, setting, teams, offenseHome, track: play
           r += dt;
           const len = (to - from) / SLOW;
           st.replay = r < len;
+          inReplay = r < len;
           draw(Math.min(to, from + r * SLOW));
           if (r < len) tag();
           if (r < WIPE / 2) wipe(0.5 + r / WIPE);
@@ -149,7 +231,7 @@ export function BroadcastField({ model, setting, teams, offenseHome, track: play
     const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(paint);
     watch?.observe(glc);
     return () => watch?.disconnect();
-  }, [model, key, teams[0], teams[1], offenseHome, track, ball, toGain, playing]);
+  }, [model, key, teams[0], teams[1], offenseHome, track, ball, toGain, playing, info?.situation, info?.result]);
 
   return (
     <div className="broadcast">

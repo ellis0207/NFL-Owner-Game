@@ -26,20 +26,29 @@ const rnd = (i: number, k: number) => {
   return ((h ^ (h >>> 13)) >>> 8) / 16777216;
 };
 
-export function buildCrowd(bowl: Bowl, home: [string, string], away: [string, string], fill: number): THREE.InstancedMesh {
+/** The crowd's mood, set each frame: how worked up the home fans and the visitors' fans are (0 to 1), and the clock. */
+export interface CrowdMood { time: { value: number }; home: { value: number }; away: { value: number } }
+
+/**
+ * `perSeat` is how many fans each Lab seat sample stands for (3 at full quality, fewer on a slower device); the
+ * share of seats filled is the same at any quality.
+ */
+export function buildCrowd(bowl: Bowl, home: [string, string], away: [string, string], fill: number, perSeat = 3): { mesh: THREE.InstancedMesh; mood: CrowdMood } {
   const plain = ["#f2f2f0", "#2b2d31", "#5b6b84", "#8a8f96", "#3e4a3c", "#a8432f"];
-  const spots: { at: THREE.Vector3; color: THREE.Color; keep: number }[] = [];
+  const spots: { at: THREE.Vector3; color: THREE.Color; keep: number; side: number }[] = [];
   let top = 1;
   for (const s of bowl.seats) top = Math.max(top, s.at.y);
   bowl.seats.forEach((s, i) => {
     // Each Lab sample stands for a few seats along its row.
-    for (let k = 0; k < 3; k++) {
+    for (let k = 0; k < perSeat; k++) {
       const r = rnd(i, k + 7);
       const hex = r < 0.5 ? home[0] : r < 0.66 ? home[1] : r < 0.76 ? away[0] : plain[Math.floor(rnd(i, k + 3) * plain.length)];
-      const along = new THREE.Vector3(-s.at.z, 0, s.at.x).normalize().multiplyScalar((k - 1) * 0.42);
+      const along = new THREE.Vector3(-s.at.z, 0, s.at.x).normalize().multiplyScalar((k - (perSeat - 1) / 2) * 1.26 / perSeat);
       // Who stays home when the house isn't full: the upper rows and the end zones empty out first.
       const end = Math.min(1, Math.abs(s.at.x) / 90);
-      spots.push({ at: s.at.clone().add(along), color: new THREE.Color(hex), keep: rnd(i, k) * 0.55 + (s.at.y / top) * 0.3 + end * 0.15 });
+      // Who cheers for whom: the visitors' shirts for the visitors, everyone else (home colors and plain clothes) for the home club.
+      const side = r >= 0.66 && r < 0.76 ? 0 : 1;
+      spots.push({ at: s.at.clone().add(along), color: new THREE.Color(hex), keep: rnd(i, k) * 0.55 + (s.at.y / top) * 0.3 + end * 0.15, side });
     }
   });
   // Exactly the share of seats the crowd fills, the best ones taken first.
@@ -47,16 +56,31 @@ export function buildCrowd(bowl: Bowl, home: [string, string], away: [string, st
   spots.length = Math.round(spots.length * Math.max(0, Math.min(1, fill)));
   const geo = new THREE.PlaneGeometry(0.62, 1.0);
   geo.translate(0, 0.5, 0);
+  geo.setAttribute("fanSide", new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, spots.length)).map((_, i) => spots[i]?.side ?? 1), 1));
+  const mood: CrowdMood = { time: { value: 0 }, home: { value: 0 }, away: { value: 0 } };
   const mat = new THREE.MeshStandardMaterial({ map: fanTexture(), alphaTest: 0.5, roughness: 0.9, side: THREE.DoubleSide });
   mat.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying float vSkin;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSkin = fract(sin(float(gl_InstanceID) * 12.9898) * 43758.5453);");
+    shader.uniforms.crowdTime = mood.time;
+    shader.uniforms.homeMood = mood.home;
+    shader.uniforms.awayMood = mood.away;
+    // A fan's mood stands him up and, past a point, has him jumping, each to his own beat; a calm crowd only shifts.
+    shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>
+        varying float vSkin;
+        attribute float fanSide;
+        uniform float crowdTime, homeMood, awayMood;`)
+      .replace("#include <begin_vertex>", `#include <begin_vertex>
+        vSkin = fract(sin(float(gl_InstanceID) * 12.9898) * 43758.5453);
+        float beat = fract(sin(float(gl_InstanceID) * 78.233) * 12543.31);
+        float mood = mix(awayMood, homeMood, fanSide) * (0.55 + 0.45 * beat);
+        transformed.y *= 1.0 + smoothstep(0.15, 0.5, mood) * 0.32;
+        transformed.y += smoothstep(0.45, 0.9, mood) * abs(sin(crowdTime * (6.0 + beat * 3.0) + beat * 6.283)) * 0.45;
+        transformed.x += sin(crowdTime * (1.2 + beat) + beat * 40.0) * 0.04 * (1.0 + mood * 3.0) * position.y;`);
     shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vSkin;")
       .replace("#include <map_fragment>", "vec4 fan = texture2D(map, vMapUv);\ndiffuseColor.a = max(fan.r, fan.g);")
       .replace("#include <color_fragment>", `vec3 skin = mix(vec3(0.16, 0.08, 0.04), vec3(0.75, 0.52, 0.38), vSkin);
         diffuseColor.rgb = mix(diffuseColor.rgb * vColor.rgb, skin, fan.g);`);
   };
-  mat.customProgramCacheKey = () => "crowd";
+  mat.customProgramCacheKey = () => "crowd2";
   const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, spots.length));
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
   spots.forEach((s, i) => {
@@ -72,5 +96,5 @@ export function buildCrowd(bowl: Bowl, home: [string, string], away: [string, st
   mesh.count = spots.length;
   mesh.instanceMatrix.needsUpdate = true;
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  return mesh;
+  return { mesh, mood };
 }

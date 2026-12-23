@@ -197,7 +197,10 @@ function bladeTile(turf: boolean): THREE.Texture {
 export interface FieldParts { group: THREE.Group; texture: THREE.Texture }
 export interface Team { name: string; abbr: string; colors: [string, string] }
 
-export function buildField(team: Team, turf: boolean, maxAniso: number): FieldParts {
+/** What the weather has done to the field: `wet` darkens it and gives it a sheen, `snow` lays a white cover (0 to 1). */
+export interface Ground { wet: number; snow: number }
+
+export function buildField(team: Team, turf: boolean, maxAniso: number, ground: Ground = { wet: 0, snow: 0 }): FieldParts {
   const group = new THREE.Group();
   const texture = new THREE.CanvasTexture(paint(team, turf));
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -207,21 +210,33 @@ export function buildField(team: Team, turf: boolean, maxAniso: number): FieldPa
   geo.rotateX(-Math.PI / 2);
   const blades = bladeTile(turf);
   blades.anisotropy = maxAniso;
-  const mat = new THREE.MeshStandardMaterial({ map: texture, roughness: turf ? 0.8 : 0.93, metalness: 0 });
+  const mat = new THREE.MeshStandardMaterial({ map: texture, roughness: (turf ? 0.8 : 0.93) - ground.wet * 0.4, metalness: 0 });
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.blades = { value: blades };
-    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D blades;")
+    shader.uniforms.wet = { value: ground.wet };
+    shader.uniforms.snow = { value: ground.snow };
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D blades;\nuniform float wet;\nuniform float snow;\n" +
+        "float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n" +
+        "float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);\n" +
+        "  return mix(mix(hash2(i), hash2(i + vec2(1, 0)), f.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), f.x), f.y); }")
       .replace("#include <map_fragment>", `#include <map_fragment>
         float bl = texture2D(blades, vMapUv * vec2(${(LEN / 1.5).toFixed(1)}, ${(WID / 1.5).toFixed(1)})).r;
         float far = texture2D(blades, vMapUv * vec2(${(LEN / 9).toFixed(1)}, ${(WID / 9).toFixed(1)})).r;
-        diffuseColor.rgb *= mix(0.72, 1.2, bl) * mix(0.9, 1.08, far);`);
+        diffuseColor.rgb *= mix(0.72, 1.2, bl) * mix(0.9, 1.08, far);
+        // Rain darkens the grass; snow lies in drifts, thinner where it has been trodden and swept off the paint.
+        diffuseColor.rgb *= 1.0 - wet * 0.28;
+        float paintMark = step(0.55, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)));
+        vec2 yd = vMapUv * vec2(${LEN.toFixed(1)}, ${WID.toFixed(1)});
+        float blob = vnoise(yd / 7.0) * 0.65 + vnoise(yd / 2.3) * 0.25 + far * 0.1;
+        float drift = smoothstep(0.38, 0.55, blob) * snow * 0.88 * (1.0 - paintMark);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.89, 0.93), drift);`);
   };
-  mat.customProgramCacheKey = () => "grass";
+  mat.customProgramCacheKey = () => "grass2";
   const grass = new THREE.Mesh(geo, mat);
   grass.receiveShadow = true;
   group.add(grass);
   // Out past the apron: a wide darker margin so no seam shows under the stands.
-  const around = new THREE.Mesh(new THREE.PlaneGeometry(260, 180).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: turf ? "#2e5a2b" : "#2f5524", roughness: 0.95 }));
+  const around = new THREE.Mesh(new THREE.PlaneGeometry(260, 180).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: new THREE.Color(turf ? "#2e5a2b" : "#2f5524").lerp(new THREE.Color("#d9dee6"), ground.snow * 0.8), roughness: 0.95 }));
   around.position.y = -0.02;
   around.receiveShadow = true;
   group.add(around);

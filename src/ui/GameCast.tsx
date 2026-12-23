@@ -266,6 +266,9 @@ export function FollowGame({ r, log, box, onDone, limit, start, onClock, setting
     });
     return () => { open = false; };
   }, [broadcast, setting, hd]);
+  // How much the new view draws: High (full), Standard, or Low for a slower device; kept in this browser.
+  const [quality, setQuality] = useState(() => readPrefs().quality ?? "high");
+  const nextQuality = () => { const q = quality === "high" ? "standard" : quality === "standard" ? "low" : "high"; setQuality(q); writePrefs({ ...readPrefs(), quality: q }); };
   const toggleBroadcast = () => { const next = !broadcast; setBcNote(null); setBroadcast(next); writePrefs({ ...readPrefs(), broadcast: next }); };
   useEffect(() => {
     const still = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -381,7 +384,14 @@ export function FollowGame({ r, log, box, onDone, limit, start, onClock, setting
         <ScoreBug r={r} cast={cast} />
         {broadcast && hd && setting && assets ? (
           <BroadcastField model={hd} setting={setting} teams={[ids[side], ids[1 - side]]} offenseHome={side === 1} track={stage?.track ?? null}
-            ball={cast.ball} toGain={cast.down ? cast.toGain : null} playing={!!play} speed={speed} onEnd={ended} onFail={bcFailed} />
+            ball={cast.ball} toGain={cast.down ? cast.toGain : null} playing={!!play} speed={speed} onEnd={ended} onFail={bcFailed}
+            quality={quality} info={{
+              situation: cast.down ? downText(cast.down, cast.dist, cast.ydl) : null,
+              spot: cast.down && cast.poss !== null ? `Ball on ${spotText(cast.ydl, ids[cast.poss], ids[1 - cast.poss])}` : "",
+              late: cast.down >= 3,
+              // The try after a touchdown keeps the touchdown's row: it gets no result graphic of its own.
+              result: play && play === whole ? castAt(log, at).last?.label ?? "" : "",
+            }} />
         ) : (
           <div className="gridiron-wrap">
             <Field r={r} cast={cast} players={!!stage} live={!!play} view={view} />
@@ -422,6 +432,7 @@ export function FollowGame({ r, log, box, onDone, limit, start, onClock, setting
             <button className="btn" onClick={() => onClock(1)} title="Moves the clock an hour: about a quarter.">Watch an hour</button>
           </>}
           {assets && setting && <button className="btn" aria-pressed={broadcast} onClick={toggleBroadcast} title="The play in 3D from the press box, in the home club's building.">{broadcast ? "Classic view" : "Try the new view"}</button>}
+          {broadcast && hd && <button className="btn" onClick={nextQuality} title="How much the new view draws. Lower it if the game runs slowly on this device." aria-label={`Picture quality ${quality}; press to change`}>Quality: {quality === "high" ? "High" : quality === "standard" ? "Standard" : "Low"}</button>}
           {assets && <button className="btn" onClick={() => setSpeed(speed === 1 ? 2 : speed === 2 ? 4 : 1)} aria-label={`Animation speed ${speed}x; press to change`}>Speed {speed}x</button>}
           {over && !play && <button className="btn primary" onClick={onDone}>Box score</button>}
         </div>
