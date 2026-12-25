@@ -568,6 +568,16 @@ function passPlay(book: PlayBook, call: Call, off: string[][], def: string[][], 
     const run = carry(escape, call.gain, 2.9, call.score);
     qbPath = run.f; end = run.end; carrier = o.qb;
   }
+  if (call.kind === "pass" || call.kind === "away") {
+    // Settled in the pocket he doesn't stand still: on most plays he steps up into it after the drop, and some
+    // he slides a yard or two away from the pressure, feet alive the whole time (the move itself is the planner's).
+    const drop = qbPath, up = frac(n, 13) < 0.6 ? 0.8 + frac(n, 14) * 1.2 : 0, slide = (frac(n, 15) - 0.5) * 3;
+    qbPath = (s) => {
+      const p = drop(s);
+      if (s <= dropAt) return p;
+      return [p[0] + up * ease((s - dropAt - 0.45) / 0.5), p[1] + slide * ease((s - dropAt - 0.15) / 0.6) + 0.15 * Math.sin((s - dropAt) * 5 + n)];
+    };
+  }
   sc.then(o.qb, 0, rail(qbPath));
 
   // The throw: who it goes to, and where he is when it gets there.
@@ -669,7 +679,24 @@ function passPlay(book: PlayBook, call: Call, off: string[][], def: string[][], 
     const m = sc.men[i];
     const r = call.man ? d.cover.get(i) : undefined;
     if (r !== undefined) sc.then(i, 0.25, toward((_s, s2) => { const [rx, ry] = s2.at(r); return [rx + 0.9, ry - Math.sign(ry || 1) * 0.5]; }, 7.3));
-    else sc.then(i, 0.2, toward(() => d.zone.get(i) ?? [m.x0, m.y0], 5.2));
+    else {
+      // Zone: he sinks to his landmark, then picks up whoever comes into his area and carries him through it, a step
+      // deeper and on the inside shoulder (a deep defender stays over the top), passing him on once he leaves.
+      const home = d.zone.get(i) ?? [m.x0, m.y0];
+      const deep = home[0] > 11;
+      sc.then(i, 0.2, toward((_s, s2) => {
+        let best = -1, bd = deep ? 11 : 8;
+        for (const r of o.eligible) {
+          const [rx, ry] = s2.at(r);
+          const dd = Math.hypot(rx - home[0], ry - home[1]);
+          if (dd < bd && rx > -1) { bd = dd; best = r; }
+        }
+        if (best < 0) return home;
+        const [rx, ry] = s2.at(best);
+        return [deep ? Math.max(home[0] - 2, rx + 2.5) : clamp(rx + 1, home[0] - 3, home[0] + 4),
+          clamp(ry - Math.sign(ry || 1) * 0.9, home[1] - (deep ? 7 : 5), home[1] + (deep ? 7 : 5))];
+      }, deep ? 6.6 : 6.0, 0.3));
+    }
     if (throws && call.kind === "pass" && Math.hypot((d.zone.get(i)?.[0] ?? m.x0) - spot[0], (d.zone.get(i)?.[1] ?? m.y0) - spot[1]) < 15) sc.then(i, throwAt + 0.1, toward(() => spot, 7.2, 1.2));
   }
   const defenders = sc.of(1), attackers = sc.of(0);
