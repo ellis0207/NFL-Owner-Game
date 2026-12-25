@@ -9,7 +9,7 @@ import { ACT, type PlayBook, type Track } from "../src/ui/anim/book";
 import { moment, withBetween, worthReplay } from "../src/ui/anim/between";
 import { buildTrack } from "../src/ui/anim/build";
 import { readCall } from "../src/ui/anim/read";
-import { plan } from "../src/ui/anim/Players3D";
+import { deadAt, plan } from "../src/ui/anim/Players3D";
 import { animReport, topSpeed, type AnimReport } from "./anim-report";
 
 const book = JSON.parse(readFileSync("assets/anim/plays.json", "utf8")) as PlayBook;
@@ -411,5 +411,30 @@ describe("the crowd and the graphics read the play's turn", () => {
       } else expect(moment(b, "Touchdown").side).toBe(0);
     }
     expect(takeaways).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe("players between moves", () => {
+  it("never stand upright while the ball is live, and the quarterback works the pocket", () => {
+    let pocket = 0, live = 0;
+    for (let n = 0; n < log.plays.length; n++) {
+      let t: Track | null = null;
+      try { t = buildTrack(book, log, n, players); } catch { t = null; }
+      if (!t) continue;
+      const b = withBetween(t);
+      const dead = deadAt(b);
+      for (let i = 0; i < b.pos.length; i++) {
+        if (b.team[i] === 2) continue;
+        const pl = plan(b, i, 7);
+        for (let f = (b.snapAt ?? 0) + 10; f < dead; f++) {
+          const clip = pl.segs[pl.at[f]].clip;
+          live++;
+          expect(clip === "idle" || clip === "hips", `${clip} at ${f} on row ${n}`).toBe(false);
+          if (clip === "pocket") pocket++;
+        }
+      }
+    }
+    expect(live).toBeGreaterThan(10000);
+    expect(pocket).toBeGreaterThan(100);
   });
 });

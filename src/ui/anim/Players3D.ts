@@ -101,7 +101,7 @@ interface Seg { from: number; clip: string; stride: number; back: boolean; start
 const STRIDE: Record<string, number> = { walk: 1.5, jog: 2.5, run: 3.7, sprint: 4.4, carry: 3.7, carry2: 3.5, backpedal: 1.7, dropback: 1.5, shuffle: 1.4 };
 /** One-shot moves that play out once started (their length in the clip's 30 frames a second), unless he goes down. */
 const HOLD: Record<string, number> = { juke: 15, spin: 14, stiffarm: 18, cut: 12, swat: 14 };
-const LOOPS = new Set(["breakdown", "dropback", "carry2", "idle", "walk", "jog", "run", "sprint", "carry", "backpedal", "shuffle", "passset", "block", "rush", "stance3", "stance2", "ready", "under", "gun", "hold", "hips", "prone", "supine", "dance", "flex", "cheer", "ref_incomplete"]);
+const LOOPS = new Set(["athletic", "zone", "pocket", "breakdown", "dropback", "carry2", "idle", "walk", "jog", "run", "sprint", "carry", "backpedal", "shuffle", "passset", "block", "rush", "stance3", "stance2", "ready", "under", "gun", "hold", "hips", "prone", "supine", "dance", "flex", "cheer", "ref_incomplete"]);
 
 export function hash(i: number, k: number): number {
   let h = (Math.imul(i + 11, 2654435761) ^ Math.imul(k + 3, 40503)) >>> 0;
@@ -125,6 +125,25 @@ function nearest(t: Track, i: number, f: number): number {
     best = Math.min(best, Math.hypot(t.pos[j][f * 2] - x, t.pos[j][f * 2 + 1] - y));
   }
   return best;
+}
+
+/**
+ * The frame the ball is dead: the carrier down, an official's signal (incomplete, first down, touchdown), or the end of
+ * the play proper. Until then everyone not on the move stays in an athletic stance; after it, they can stand easy.
+ */
+const DEAD = new WeakMap<Track, number>();
+export function deadAt(t: Track): number {
+  const known = DEAD.get(t);
+  if (known !== undefined) return known;
+  const frames = t.pos[0].length / 2;
+  let dead = t.playEnd ?? frames - 1;
+  for (let f = t.snapAt ?? 0; f < dead; f++) {
+    const h = t.holder[f];
+    if (h >= 0 && t.act[h][f] === ACT.fall) { dead = f; break; }
+    if (t.act.some((a, j) => t.team[j] === 2 && (a[f] === ACT.incomplete || a[f] === ACT.first || a[f] === ACT.cheer))) { dead = f; break; }
+  }
+  DEAD.set(t, dead);
+  return dead;
 }
 
 export function plan(t: Track, i: number, seed: number, stretch = SIN): Plan {
@@ -159,6 +178,7 @@ export function plan(t: Track, i: number, seed: number, stretch = SIN): Plan {
   const at = new Int16Array(frames);
   let started = false;
   const line = t.body[i] === "line";
+  const dead = deadAt(t);
   for (let f = 0; f < frames; f++) {
     const [vx, vy] = vel(f);
     const sp = Math.hypot(vx, vy);
@@ -192,14 +212,22 @@ export function plan(t: Track, i: number, seed: number, stretch = SIN): Plan {
     else if (code === ACT.block && sp <= 3.5) {
       const rel = Math.abs(wrap(headingOf(vx, vy, stretch) - heading[f]));
       clip = sp > 0.8 && rel > 2 && t.team[i] === 0 ? "passset" : t.team[i] === 1 && line ? "rush" : "block";
+    } else if (started && has && group === "QB" && sp < 1.6 && f < dead && code === ACT.auto) {
+      // In the pocket: bouncing on his toes, ball up, eyes going through his reads (small drifts stay in it).
+      clip = "pocket";
     } else if (sp > 0.6) {
       const rel = wrap(headingOf(vx, vy, stretch) - heading[f]);
       if (Math.abs(rel) > 2.1 && sp < 6.5) { clip = "backpedal"; stride = STRIDE.backpedal; }
       else if (Math.abs(rel) > 0.9 && sp < 5) { clip = "shuffle"; stride = STRIDE.shuffle; back = rel < 0; }
       else {
         clip = sp < 2 ? "walk" : sp < 4.6 ? "jog" : sp < 7.3 ? "run" : "sprint";
+        // Live ball: nobody strolls. A slow drift is a stance on the move, a little quicker a shuffle.
+        if (clip === "walk" && started && f < dead && t.team[i] !== 2 && !has) {
+          if (sp < 1.2) clip = t.team[i] === 1 && !line ? "zone" : "athletic";
+          else { clip = "shuffle"; back = rel < 0; }
+        }
         if (has && t.team[i] !== 2 && sp >= 2) clip = "carry";
-        stride = STRIDE[clip];
+        stride = STRIDE[clip] ?? 0;
       }
       if (clip === "backpedal" && has && group === "QB") { clip = "dropback"; stride = STRIDE.dropback; }
       else if (t.team[i] !== 2 && sp > 3) {
@@ -226,8 +254,12 @@ export function plan(t: Track, i: number, seed: number, stretch = SIN): Plan {
     } else if (!started) {
       // Before the snap, everyone in his stance.
       clip = t.team[i] === 2 ? "hips" : group === "QB" ? (Math.abs(p[(t.snapAt ?? 0) * 2] - t.ball[(t.snapAt ?? 0) * 3]) < 2.2 ? "under" : "gun")
-        : line || group === "OL" ? "stance3" : group === "WR" || group === "TE" ? "stance2" : group === "K" || group === "P" ? "idle" : "ready";
-    } else clip = f > frames * 0.8 && hash(seed + i, 9) < 0.4 ? "hips" : "idle";
+        : line || group === "OL" ? "stance3" : group === "WR" || group === "TE" ? "stance2" : group === "P" ? "ready" : group === "K" ? "athletic" : "ready";
+    } else if (f < dead && t.team[i] !== 2) {
+      // Still in the play but not moving: an athletic stance, never standing straight up. Defenders off the line
+      // sit low and bounce, reading the quarterback; everyone else stays on the balls of his feet.
+      clip = t.team[i] === 1 && !line ? "zone" : "athletic";
+    } else clip = f > dead + t.rate * 0.6 && hash(seed + i, 9) < 0.4 ? "hips" : "idle";
     // A defender at the ball while it is in the air gets a hand up to it.
     if (code === ACT.auto && t.team[i] === 1 && t.holder[f] < 0 && t.ball[f * 3 + 2] > 1.2 && f > 0 && t.ball[f * 3 + 2] < t.ball[(f - 1) * 3 + 2]
       && Math.hypot(t.ball[f * 3] - p[f * 2], t.ball[f * 3 + 1] - p[f * 2 + 1]) < 1.6) {
@@ -236,6 +268,10 @@ export function plan(t: Track, i: number, seed: number, stretch = SIN): Plan {
       for (let g = f; g <= Math.min(last, f + 5); g++) if (t.holder[g] >= 0 && t.team[t.holder[g]] === 0) caught = true;
       if (!caught) clip = "swat";
     }
+    // Between a stance and a shuffle he settles for a few frames before changing again, so slow drifts don't flicker.
+    const SETTLE = new Set(["athletic", "zone", "shuffle", "pocket"]);
+    const before = segs.at(-1);
+    if (before && before.clip !== clip && SETTLE.has(before.clip) && SETTLE.has(clip) && f - before.from < 8) { clip = before.clip; stride = before.stride; back = before.back; }
     // A carrier comes out of a fall only by getting up.
     const prev = segs.at(-1);
     if (prev && HOLD[prev.clip] && code !== ACT.fall && f - prev.from < HOLD[prev.clip] * t.rate / 30) clip = prev.clip;

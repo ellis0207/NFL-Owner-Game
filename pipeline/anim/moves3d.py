@@ -338,6 +338,36 @@ def breakdown(i, n=12):
                  armL=(50, 26, 10), armR=(50, 26, 10), elbL=70, elbR=70, handL=-20, handR=-20, air=0.02 * abs(s))
 
 
+def athletic(i, n=36):
+    """Between moves, still in the play: knees bent, weight on the balls of the feet, shifting side to side, hands
+    ready, the head turning to keep the ball in view. Never standing straight up."""
+    a = 2 * math.pi * i / n
+    s, b = math.sin(a), abs(math.sin(a * 2))
+    return stand(hips=(28 + 2 * b, 3 * s, 0), spine=(8, 0, 0), chest=(3, 0, 0), neck=(-28, 0, 10 * math.sin(a + 0.8)),
+                 legL=(28 + 2 * b, 14 + 3 * s, 0), legR=(28 + 2 * b, 14 - 3 * s, 0), kneeL=50 + 4 * b + 4 * s, kneeR=50 + 4 * b - 4 * s,
+                 footL=-10, footR=-10, armL=(34, 14, 0), armR=(34, 14, 0), elbL=74, elbR=74, handL=-10, handR=-10, air=0.012 * b)
+
+
+def zone_read(i, n=24):
+    """A defender in his zone reading the quarterback: low, square, hands up, feet bouncing under him."""
+    a = 2 * math.pi * i / n
+    s, b = math.sin(a), abs(math.sin(a * 2))
+    return stand(hips=(32, 2 * s, 0), spine=(10, 0, 0), chest=(4, 0, 0), neck=(-34, 0, 6 * math.sin(a * 0.5)),
+                 legL=(30, 16, 0), legR=(30, 16, 0), kneeL=56 + 6 * b, kneeR=56 + 6 * b, footL=-12, footR=-12,
+                 armL=(46, 20, 6), armR=(46, 20, 6), elbL=82, elbR=82, handL=-16, handR=-16, air=0.02 * b)
+
+
+def pocket(i, n=48):
+    """The quarterback in the pocket: the ball high at his chest in both hands, feet bouncing quick and light, his
+    eyes and shoulders working left, middle, right across the field."""
+    a = 2 * math.pi * i / n
+    chop = math.sin(a * 6)
+    scan = 34 * math.sin(a)
+    return stand(hips=(12, 0, scan * 0.25), spine=(4, 0, scan * 0.25), chest=(2, 0, scan * 0.2), neck=(-8, 0, scan * 0.45),
+                 legL=(16 + 6 * chop, 13, 0), legR=(16 - 6 * chop, 13, 0), kneeL=30 + 8 * max(0.0, chop), kneeR=30 + 8 * max(0.0, -chop),
+                 footL=-10, footR=-10, armL=(44, 16, -20), armR=(40, 22, 20), elbL=104, elbR=110, handR=-10, air=0.015 * abs(chop))
+
+
 def dropback(i, n=16):
     """The quarterback's drop: quick backward steps, the ball up at his chest in both hands, eyes downfield."""
     p = stride(i / n, 8, 26, 84, 0, crouch=0.1, back=True)
@@ -490,6 +520,9 @@ CLIPS = {
     "stiffarm": (18, stiff_arm, False),
     "cut": (12, cut, False),
     "breakdown": (12, breakdown, True),
+    "athletic": (36, athletic, True),
+    "zone": (24, zone_read, True),
+    "pocket": (48, pocket, True),
     "dropback": (16, dropback, True),
     "carry2": (18, carry_cover, True),
     "swat": (14, swat, False),
