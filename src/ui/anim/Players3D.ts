@@ -101,7 +101,7 @@ interface Seg { from: number; clip: string; stride: number; back: boolean; start
 const STRIDE: Record<string, number> = { walk: 1.5, jog: 2.5, run: 3.7, sprint: 4.4, carry: 3.7, carry2: 3.5, backpedal: 1.7, dropback: 1.5, shuffle: 1.4 };
 /** One-shot moves that play out once started (their length in the clip's 30 frames a second), unless he goes down. */
 const HOLD: Record<string, number> = { juke: 15, spin: 14, stiffarm: 18, cut: 12, swat: 14 };
-const LOOPS = new Set(["athletic", "zone", "pocket", "breakdown", "dropback", "carry2", "idle", "walk", "jog", "run", "sprint", "carry", "backpedal", "shuffle", "passset", "block", "rush", "stance3", "stance2", "ready", "under", "gun", "hold", "hips", "prone", "supine", "dance", "flex", "cheer", "ref_incomplete"]);
+const LOOPS = new Set(["athletic", "zone", "pocket", "breakdown", "dropback", "carry2", "idle", "walk", "jog", "run", "sprint", "carry", "backpedal", "shuffle", "passset", "block", "rush", "stance3", "stance2", "ready", "under", "gun", "fourpt", "handsknees", "press", "off", "deep", "hold", "hips", "prone", "supine", "dance", "flex", "cheer", "ref_incomplete"]);
 
 export function hash(i: number, k: number): number {
   let h = (Math.imul(i + 11, 2654435761) ^ Math.imul(k + 3, 40503)) >>> 0;
@@ -144,6 +144,42 @@ export function deadAt(t: Track): number {
   }
   DEAD.set(t, dead);
   return dead;
+}
+
+/**
+ * A man's stance before the snap, by his position and where he lines up (the broadcast stills): the offensive line
+ * down in three-point stances, tackles on the defensive line in three or four, some edge rushers standing up,
+ * linebackers and backs set with their hands on their thighs, corners pressed up on a receiver or off in their
+ * backpedal stance, safeties deep standing tall, the quarterback under center or in the gun calling signals.
+ */
+export function setStance(t: Track, i: number, seed: number, group: string, line: boolean): string {
+  if (t.team[i] === 2) return "hips";
+  const s = t.snapAt ?? 0;
+  const x = t.pos[i][s * 2], y = t.pos[i][s * 2 + 1];
+  const off = Math.abs(x - t.ball[s * 3]), wide = Math.abs(y - t.ball[s * 3 + 1]);
+  const r = hash(seed + i, 23);
+  switch (group) {
+    case "QB": return off < 2.2 ? "under" : "gun";
+    case "OL": return "stance3";
+    case "IDL": return r < 0.35 ? "fourpt" : "stance3";
+    case "EDGE": return r < 0.3 ? "stance2" : "stance3";
+    case "TE": {
+      // On the line beside a tackle he gets down in a three-point stance more often than not.
+      let tight = false;
+      for (let j = 0; j < t.pos.length; j++) {
+        if (t.group?.[j] === "OL" && Math.abs(t.pos[j][s * 2 + 1] - y) < 2.4 && Math.abs(t.pos[j][s * 2] - x) < 1.5) tight = true;
+      }
+      return tight && r < 0.65 ? "stance3" : "stance2";
+    }
+    case "WR": return "stance2";
+    case "RB": case "FB": return wide < 1.6 && off > 3.5 ? "handsknees" : "ready";
+    case "LB": return r < 0.7 ? "handsknees" : "ready";
+    case "CB": return nearest(t, i, s) < 2.6 ? "press" : "off";
+    case "S": return off > 9 ? "deep" : off > 5 ? (r < 0.5 ? "off" : "handsknees") : "handsknees";
+    case "K": return "athletic";
+    case "P": return "ready";
+  }
+  return line ? "stance3" : "ready";
 }
 
 export function plan(t: Track, i: number, seed: number, stretch = SIN): Plan {
@@ -253,8 +289,7 @@ export function plan(t: Track, i: number, seed: number, stretch = SIN): Plan {
       }
     } else if (!started) {
       // Before the snap, everyone in his stance.
-      clip = t.team[i] === 2 ? "hips" : group === "QB" ? (Math.abs(p[(t.snapAt ?? 0) * 2] - t.ball[(t.snapAt ?? 0) * 3]) < 2.2 ? "under" : "gun")
-        : line || group === "OL" ? "stance3" : group === "WR" || group === "TE" ? "stance2" : group === "P" ? "ready" : group === "K" ? "athletic" : "ready";
+      clip = setStance(t, i, seed, group, line);
     } else if (f < dead && t.team[i] !== 2) {
       // Still in the play but not moving: an athletic stance, never standing straight up. Defenders off the line
       // sit low and bounce, reading the quarterback; everyone else stays on the balls of his feet.

@@ -311,13 +311,15 @@ describe("the 3D players", () => {
   it("ships the broadcast player with the same skeleton and every move, under its budget", () => {
     const read = (f: string) => JSON.parse(readFileSync(f, "utf8")) as { animations: { name: string }[]; nodes: { name: string }[]; meshes: { name: string; primitives: { material: number }[] }[]; materials: { name: string }[] };
     const classic = read("assets/anim/player3d.json"), hd = read("assets/anim/player-hd.json");
-    expect(statSync("assets/anim/player-hd.json").size).toBeLessThan(2_500_000);
+    // The broadcast player (with its lineman's and receiver's builds as shape keys) loads only with a game.
+    expect(statSync("assets/anim/player-hd.json").size).toBeLessThan(4_500_000);
     expect(hd.animations.map((a) => a.name).sort()).toEqual(classic.animations.map((a) => a.name).sort());
     const bones = (g: typeof hd) => g.nodes.map((n) => n.name).filter((n) => /^(hips|spine|chest|neck|head|upper_arm|forearm|hand|thigh|shin|foot)/.test(n)).sort();
     expect(bones(hd)).toEqual(bones(classic));
-    // The surfaces the game dresses per club, plus the broadcast player's neck roll and visor.
+    // The surfaces the game dresses per club and per man: the uniform's pieces, the skin (head, neck, arms), the
+    // helmet's shell, stripe, liner, edge, both facemasks, chin strap and visor, the towel, and the officials' cap.
     const mats = new Set(hd.materials.map((m) => m.name));
-    for (const m of ["jersey", "pants", "socks", "sleeve", "glove", "shoe", "helmet", "stripe", "mask", "face", "num", "neck", "visor", "head", "cap"]) expect(mats.has(m), m).toBe(true);
+    for (const m of ["jersey", "collar", "pants", "socks", "arm", "glove", "shoe", "helmet", "stripe", "liner", "trim", "mask", "cage", "strap", "num", "neck", "visor", "head", "towel", "cap"]) expect(mats.has(m), m).toBe(true);
   });
 
   it("turns every player smoothly and keeps a lineman in his stance before the snap", () => {
