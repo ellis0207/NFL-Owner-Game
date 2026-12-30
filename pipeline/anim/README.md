@@ -22,7 +22,7 @@ the sprites below when it doesn't:
   facemask and stripe, shoulder pads, number patches (back, chest and the
   shoulders), an official's cap, and the football with its laces. Each
   surface has its own material name, which the game colors per club.
-- `moves3d.py` holds about 50 moves as joint angles (runs, backpedal,
+- `moves3d.py` holds about 60 moves as joint angles (runs, backpedal,
   shuffle, stances, pass sets, blocks, rush moves, the snap, handoffs,
   throws, catches, tackles, falls, getting up, jukes, spins, stiff arms,
   kicks, punts, celebrations, officials' signals). Each pose is set down so
@@ -47,11 +47,23 @@ the sprites below when it doesn't:
 
 - `player_hd.py` builds the broadcast view's player: MakeHuman's base mesh
   (CC0) shaped as a young, muscular man by its macro targets, its default
-  rig's weights folded onto our skeleton, the limbs posed straight down to
-  our rest pose and our bones moved onto its joints, so `moves3d.py` drives it
-  unchanged. Shoulder pads push the shirt out to a boxy shell, the hems are
-  cut straight round, the feet become shoes; the helmet has a visor and a
-  fuller facemask. Only the head, which helmets hide, is decimated.
+  rig's weights folded onto our skeleton (softened round the hips for deep
+  stances), the limbs posed straight down to our rest pose and our bones
+  moved onto its joints, so `moves3d.py` drives it unchanged. A lineman's
+  build (with a gut) and a receiver's ride along as the `heavy` and `lean`
+  shape keys, which the game mixes by each man's body mass. The shirt is
+  drawn tight over shoulder pads (caps and chest panels), every hem
+  (collar, sleeves, wrists, waist, knees, socks) is cut along its own line,
+  the numbers are decals on the chest, back (under the name) and shoulders,
+  and the feet become shoes. The helmet is a shell with its stripe, ear
+  holes, liner and rubber edge, a two-bar mask or a lineman's cage, a chin
+  strap and a visor, over the body's own face; a towel hangs at the waist.
+- `look.py` renders close-ups of the broadcast player in any moves, to judge
+  the model by eye: `blender -b -P pipeline/anim/look.py -- <makehuman data>
+  out.png ready:0 stance3:0 [--build heavy:1.6] [--cam front|side|back|three]`.
+  The dev server's `studio.html` shows any play of a simulated game in the
+  broadcast view, stopped at any moment or close on one man
+  (`?kind=pass&t=snap&cam=close&who=12`; see `src/studio/main.ts`).
 
 Everything here is made up for the game: generic figures in club colors and
 generic plays. No logos.

@@ -823,7 +823,11 @@ crowd filled in, a real field to scale with the home club's name in its end
 zones (no logos), sun or stadium lights by kickoff time, a roof when it is
 shut, and a TV camera from the press box that follows the ball and widens on
 kicks. The players there are a fuller body (MakeHuman's CC0 base mesh under
-pads, helmet, visor and uniform) on the same skeleton and moves. The feed says exactly
+square shoulder pads, a real helmet shape with a two-bar mask or a lineman's
+cage, a visor and a cut uniform with numbers on the chest, back and
+shoulders) on the same skeleton and moves, built from each man's real height
+and weight (linemen carry a gut, receivers run lean), and each sets up in
+his position's stance before the snap. The feed says exactly
 what happened: who was hurt on a play, whether he is coming back and who
 replaced him; plays wiped out by a flag, with what the play was before it
 came back; every timeout; and alerts for a change at quarterback, before
