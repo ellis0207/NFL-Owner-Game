@@ -322,8 +322,9 @@ function teamKit(colors: [string, string], home: boolean): Kit {
  * sides, brows, eyes and a mouth painted over the skin by where each point sits on the head at rest (metres; x
  * forward, y up, z to the side; the eyes sit about 1.745 m up, 3 cm either side of the middle).
  */
-function officialHead(skin: string, hair: string): THREE.MeshStandardMaterial {
+function officialHead(skin: string, hair: string, player = false, eyeBlack = false): THREE.MeshStandardMaterial {
   const m = std(skin, "head");
+  m.roughness = 0.62;
   const hairColor = hex(hair);
   m.onBeforeCompile = (shader) => {
     shader.uniforms.hairColor = { value: hairColor };
@@ -331,7 +332,10 @@ function officialHead(skin: string, hair: string): THREE.MeshStandardMaterial {
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvRest = position;");
     shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vRest;\nuniform vec3 hairColor;")
       .replace("#include <color_fragment>", `#include <color_fragment>
-        float x = vRest.x, y = vRest.y, z = abs(vRest.z);
+        // The model's head is drawn at ${HEAD_SCALE} of MakeHuman's size about the top of the neck; the marks below
+        // are measured on MakeHuman's own head, so the point is taken back there first.
+        vec3 r = ${HEAD_JOINT} + (vRest - ${HEAD_JOINT}) / ${HEAD_SCALE.toFixed(3)};
+        float x = r.x, y = r.y, z = abs(r.z);
         float front = step(0.14, x);
         float hairMask = max(step(1.795, y), max(step(x, 0.03) * step(1.69, y), step(x, 0.1) * step(1.765, y) * step(0.07, z)));
         float brow = front * step(1.758, y) * step(y, 1.768) * step(0.013, z) * step(z, 0.05);
@@ -342,11 +346,17 @@ function officialHead(skin: string, hair: string): THREE.MeshStandardMaterial {
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.62, 0.42, 0.4), mouth);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.84, 0.8), eye);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.08, 0.06, 0.05), pupil);
+        ${player ? "hairMask = 0.0;" : ""}
+        ${eyeBlack ? "float stripe = front * step(1.712, y) * step(y, 1.73) * step(0.016, z) * step(z, 0.05); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02), stripe);" : ""}
         diffuseColor.rgb = mix(diffuseColor.rgb, hairColor, max(hairMask, brow));`);
   };
-  m.customProgramCacheKey = () => "ref-head";
+  m.customProgramCacheKey = () => `face-${player}-${eyeBlack}`;
   return m;
 }
+
+/** The broadcast head is MakeHuman's at this size, scaled about the top of the neck (pipeline/anim/player_hd.py HEAD), in glTF axes. */
+const HEAD_SCALE = 0.88;
+const HEAD_JOINT = "vec3(0.0507, 1.7097, 0.0)";
 
 /** Officials: black and white stripes, black trousers, a cap (white for the referee) and no helmet. */
 function officialKit(chief: boolean, skin: string, hd = false, hair = "#2a1f18"): Kit {
@@ -358,8 +368,9 @@ function officialKit(chief: boolean, skin: string, hd = false, hair = "#2a1f18")
       .replace("#include <color_fragment>", "#include <color_fragment>\nfloat a = atan(vRest.z, vRest.x) * 7.0 / 3.14159;\ndiffuseColor.rgb *= mix(0.06, 1.0, step(0.5, fract(a)));");
   };
   const kit: Kit = { jersey: stripes, sleeve: stripes, pants: std("#121314", "pants"), socks: std("#121314", "socks"), shoe: std("#0d0d0d", "shoe"),
-    glove: std(skin, "glove"), head: hd ? officialHead(skin, hair) : std(skin, "head"), neck: std(skin, "neck"), cap: std(chief ? "#f6f6f6" : "#141414", "cap") };
-  for (const hide of ["helmet", "stripe", "mask", "face", "num", "visor", "novisor"]) { kit[hide] = std("#000", hide); kit[hide].visible = false; }
+    glove: std(skin, "glove"), head: hd ? officialHead(skin, hair) : std(skin, "head"), neck: std(skin, "neck"), cap: std(chief ? "#f6f6f6" : "#141414", "cap"),
+    arm: std(skin, "arm"), collar: std("#141414", "collar") };
+  for (const hide of ["helmet", "stripe", "mask", "face", "num", "visor", "novisor", "liner", "trim", "cage", "strap", "towel"]) { kit[hide] = std("#000", hide); kit[hide].visible = false; }
   return kit;
 }
 
@@ -394,15 +405,34 @@ function hdKit(colors: [string, string], home: boolean): Kit {
   kit.helmet = new THREE.MeshPhysicalMaterial({ color: shell, roughness: 0.32, metalness: 0.08, clearcoat: 1, clearcoatRoughness: 0.12 });
   kit.stripe = new THREE.MeshPhysicalMaterial({ color: (kit.stripe as THREE.MeshStandardMaterial).color.clone(), roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.12 });
   kit.mask = new THREE.MeshStandardMaterial({ color: (kit.mask as THREE.MeshStandardMaterial).color.clone(), roughness: 0.35, metalness: 0.35 });
-  // The jersey: mesh-like cloth with a collar in the trim color round the neck.
+  // The jersey: mesh-like cloth (its collar is a piece of its own), with two bands in the trim color round each
+  // sleeve just above the hem (the sleeve is the cloth within a hand of the arm's line, which hangs straight down
+  // at rest; the hem is at 1.40 m).
   kit.jersey = trimmed(jerseyColor, 0.66, "hd-jersey", trim.equals(jerseyColor) ? inner : trim, inner,
-    "float o = step(1.585, vRest.y); float i = 0.0;");
+    "float r = length(vec2(vRest.x - 0.019, abs(vRest.z) - 0.198)); float y = vRest.y;" +
+    " float o = step(r, 0.095) * (step(1.41, y) * step(y, 1.428) + step(1.44, y) * step(y, 1.452)); float i = 0.0;");
   kit.neck = std("#1e1c1b", "neck");
   kit.visor = new THREE.MeshPhysicalMaterial({ color: "#0a0c10", roughness: 0.06, metalness: 0.6, clearcoat: 1 });
   kit.novisor = std("#000", "visor");
   kit.novisor.visible = false;
+  // The jersey's collar in the trim color; the helmet's liner and rubber edge, the cage (a lineman's mask, in the
+  // mask's color), the chin strap and the towel.
+  kit.collar = std(`#${(trim.equals(jerseyColor) ? inner : trim).getHexString()}`, "collar");
+  kit.liner = std("#141313", "liner");
+  kit.trim = std("#0b0b0b", "trim");
+  kit.trim.side = THREE.DoubleSide;
+  kit.cage = kit.mask;
+  kit.strap = std(light(`#${shell.getHexString()}`) ? "#d9d9d9" : "#f2f2f2", "strap");
+  kit.towel = std("#f4f4f2", "towel");
+  kit.towel.side = THREE.DoubleSide;
+  // Compression sleeves for the men who wear them: dark at home unless the jersey is dark, white on the road.
+  kit.armSleeve = std(home ? (light(c0) ? "#1d1f22" : c0) : "#f2f2f2", "arm");
   return kit;
 }
+
+/** Skin tones of the players, darkest first, weighted toward the league's makeup. */
+const PLAYER_SKIN: [string, number][] = [["#3b2416", 0.12], ["#4f2f1c", 0.16], ["#6a3f24", 0.16], ["#8a5530", 0.14], ["#a66b3e", 0.1], ["#c68c5c", 0.1], ["#e0b089", 0.12], ["#f0c9a5", 0.1]];
+const pickSkin = (r: number) => { for (const [c, w] of PLAYER_SKIN) { if ((r -= w) < 0) return c; } return PLAYER_SKIN[0][0]; };
 
 /**
  * Cloth with trim: `rule` (GLSL over the rest position `vRest`) sets `o` where the trim color shows and `i`
@@ -434,7 +464,7 @@ const surname = (full: string) => {
  * shows both; the chest and shoulder patches show the number only. The model's patches use glTF's texture
  * layout (v down from the top), so the canvas is not flipped.
  */
-function numberMaterial(n: number | null, fill: string, edge: string, name: string): THREE.Material {
+function numberMaterial(n: number | null, fill: string, edge: string, name: string, decals = false): THREE.Material {
   const c = document.createElement("canvas");
   c.width = 256; c.height = 220;
   const g = c.getContext("2d")!;
@@ -458,6 +488,9 @@ function numberMaterial(n: number | null, fill: string, edge: string, name: stri
   tex.anisotropy = 4;
   tex.flipY = false;
   const m = new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.35, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, visible: n !== null });
+  // The broadcast model's decals carry their own texture coordinates (the name strip only on the back); the classic
+  // model's patches all span the whole texture, so the front ones are moved onto the number here.
+  if (decals) { m.depthWrite = false; return m; }
   m.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying float vBack;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvBack = step(position.x, -0.12);");
@@ -523,6 +556,11 @@ export class Squad {
     return k;
   }
 
+  /** One man's own material (his face, his bare arms), shared by everyone who looks the same. */
+  private mat(key: string, make: () => THREE.Material): THREE.Material {
+    return this.kit(`own|${key}`, () => ({ m: make() })).m;
+  }
+
   get playing(): Track | null { return this.track; }
 
   /** Puts a play's players on the stage, dressed for their clubs. */
@@ -551,10 +589,30 @@ export class Squad {
         const fill = home ? (light(cl[0]) ? "#1a1a1a" : "#ffffff") : cl[0];
         const edge = home ? cl[1] : light(cl[1]) ? cl[0] : cl[1];
         const who = slot?.id ? PLAYER_BY_ID[slot.id] : undefined;
-        num = numberMaterial(slot?.number ?? null, fill, edge, W.hd && who?.name ? surname(who.name) : "");
+        num = numberMaterial(slot?.number ?? null, fill, edge, W.hd && who?.name ? surname(who.name) : "", W.hd);
       }
+      // The same man looks the same from play to play: what he wears is hashed from his number and id.
+      const me = (slot?.number ?? i) * 7 + (slot?.id ? slot.id.length * 131 + slot.id.charCodeAt(slot.id.length - 1) : 0);
       // About a third of players wear a tinted visor; the rest show the dark of the helmet's face opening.
       const visor = team !== 2 && hash(slot?.number ?? i, 31 + (slot?.id ? slot.id.length : 0)) < 0.35;
+      const group = track.group?.[i] ?? "";
+      const big = track.body[i] === "line" || group === "OL" || group === "IDL";
+      // Linemen wear a cage, everyone else two bars; a towel at the waist for some of the skill players.
+      const cage = big || (group === "EDGE" || group === "LB" || group === "TE" || group === "FB") && hash(me, 61) < 0.45;
+      const towel = !big && team !== 2 && hash(me, 67) < 0.35;
+      let own: Record<string, THREE.Material> = {};
+      if (W.hd && team !== 2) {
+        // Each man's own skin on his face, neck and bare arms; some wear compression sleeves, some eye black.
+        const tone = pickSkin(hash(me, 71));
+        const sleeves = hash(me, 73) < (big ? 0.25 : 0.4);
+        const eb = hash(me, 79) < 0.3;
+        own = {
+          head: this.mat(`face|${tone}|${eb}`, () => officialHead(tone, "#000", true, eb)),
+          neck: this.mat(`neck|${tone}`, () => std(tone, "neck")),
+          arm: sleeves ? kit.armSleeve : this.mat(`arm|${tone}`, () => { const m = std(tone, "arm"); m.roughness = 0.6; return m; }),
+        };
+      }
+      const hidden = this.mat("hidden", () => { const m = std("#000", "hidden"); m.visible = false; return m; });
       model.traverse((o) => {
         const m = o as THREE.SkinnedMesh;
         if (!m.isMesh) return;
@@ -562,14 +620,33 @@ export class Squad {
         m.receiveShadow = !!W.hd;
         m.frustumCulled = false;
         const mats = (Array.isArray(m.material) ? m.material : [m.material]).map((x) =>
-          x.name === "num" ? num ?? kit.num : x.name === "visor" ? (visor ? kit.visor : kit.novisor) ?? x : kit[x.name] ?? x);
+          x.name === "num" ? num ?? kit.num : x.name === "visor" ? (visor ? kit.visor : kit.novisor) ?? x
+            : x.name === "mask" && team !== 2 ? (cage ? hidden : kit.mask) : x.name === "cage" && team !== 2 ? (cage ? kit.cage : hidden)
+            : x.name === "towel" && team !== 2 ? (towel ? kit.towel : hidden) : own[x.name] ?? kit[x.name] ?? x);
         m.material = mats.length === 1 ? mats[0] : mats;
       });
-      // A build from the man's real height and weight; linemen without a name are drawn big.
+      // A build from the man's real height and weight; linemen without a name are drawn big. The broadcast body
+      // carries a lineman's and a receiver's build as shape keys, mixed by his body mass index (the mesh is a
+      // linebacker's or a back's, about 30.5; a 315 lb tackle at 6 ft 5 in is about 37 and takes the heavy key
+      // past full, a 200 lb receiver at 6 ft 1 in about 26 and the lean one); the classic one is stretched
+      // sideways instead.
       const p = slot?.id ? PLAYER_BY_ID[slot.id] : undefined;
-      const tall = p?.heightIn ? p.heightIn / (W.hd ? 74 : 74) : 1;
-      const wide = p?.weightLb ? Math.max(0.86, Math.min(1.32, Math.sqrt(p.weightLb / (225 * tall)))) : track.body[i] === "line" ? 1.22 : 1;
-      model.scale.set(W.fig * tall * (0.75 + wide * 0.25), W.fig * tall, W.fig * tall * wide);
+      const tall = p?.heightIn ? p.heightIn / 74 : 1;
+      const bmi = p?.heightIn && p?.weightLb ? (703 * p.weightLb) / (p.heightIn * p.heightIn) : big ? 37 : team === 2 ? 27 : 29;
+      if (W.hd) {
+        const heavy = Math.max(0, Math.min(2, (bmi - 30.5) / 4)), lean = Math.max(0, Math.min(1.5, (30.5 - bmi) / 3));
+        model.traverse((o) => {
+          const m = o as THREE.SkinnedMesh;
+          if (!m.morphTargetInfluences || !m.morphTargetDictionary) return;
+          const d = m.morphTargetDictionary;
+          if (d.heavy !== undefined) m.morphTargetInfluences[d.heavy] = heavy;
+          if (d.lean !== undefined) m.morphTargetInfluences[d.lean] = lean;
+        });
+        model.scale.setScalar(W.fig * tall);
+      } else {
+        const wide = p?.weightLb ? Math.max(0.86, Math.min(1.32, Math.sqrt(p.weightLb / (225 * tall)))) : track.body[i] === "line" ? 1.22 : 1;
+        model.scale.set(W.fig * tall * (0.75 + wide * 0.25), W.fig * tall, W.fig * tall * wide);
+      }
       const root = new THREE.Group();
       root.add(model);
       this.scene.add(root);

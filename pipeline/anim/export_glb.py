@@ -43,7 +43,7 @@ def export(out_dir, name="player3d"):
         filepath=path, export_format="GLB", use_selection=False,
         export_animations=True, export_animation_mode="ACTIONS", export_force_sampling=True,
         export_frame_step=1, export_def_bones=False, export_optimize_animation_size=True,
-        export_apply=False, export_skins=True, export_morph=False, export_lights=False, export_cameras=False,
+        export_apply=False, export_skins=True, export_morph=True, export_morph_normal=True, export_lights=False, export_cameras=False,
         export_materials="EXPORT", export_image_format="NONE", export_yup=True,
     )
     final = os.path.join(out_dir, name + ".json")
@@ -137,7 +137,8 @@ def moves3d_pose(arm, name, i):
 
 
 if __name__ == "__main__":
-    args = sys.argv[1:]
+    # As a bpy module the arguments follow the script; inside Blender (`blender -b -P export_glb.py -- ...`) they follow "--".
+    args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     out = args[0]
     hd = args[args.index("--hd") + 1] if "--hd" in args else None
     arm, ball = build_scene(hd)

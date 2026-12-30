@@ -58,6 +58,8 @@ export class BroadcastStage {
   private dir = 1;
   /** The replay camera: low behind the end zone the offense was heading for, looking back up the field at the ball. */
   replay = false;
+  /** A camera of the caller's own (the studio page's close looks): places the camera and returns where it looks, or null for the usual one. */
+  view: ((cam: THREE.PerspectiveCamera, s: number) => THREE.Vector3 | null) | null = null;
   private weather: WeatherLayer | null = null;
   private mood: CrowdMood | null = null;
   private ratioCap: number;
@@ -220,7 +222,12 @@ export class BroadcastStage {
       fov = p.fov[f] + (p.fov[g] - p.fov[f]) * k;
     }
     cx = Math.max(-62, Math.min(62, cx));
-    if (this.replay) {
+    const custom = this.view?.(cam, s);
+    if (custom) {
+      this.looking.copy(custom);
+      cam.lookAt(this.looking);
+      cx = custom.x; cz = custom.z;
+    } else if (this.replay) {
       // From the end zone, up a few rows and a little off the posts: a long lens framing about twenty yards across the ball.
       const ex = this.dir * 76, far = Math.max(14, Math.abs(ex - cx));
       cam.fov = Math.min(42, Math.max(7, (2 * Math.atan(11 / far) * 180) / Math.PI));
