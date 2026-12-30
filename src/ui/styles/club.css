@@ -1,0 +1,79 @@
+/* ---- The club's building (clubLook.ts) ----
+   With a club in the chair, every room is built in its colors: the sidebar is
+   the club's locker-room wall, each room's walls take the club's near-black,
+   its accent and glint the club's own colors, the masthead pictures a grade in
+   the club's colors with its name painted behind the title, and a band of the
+   club's stripes runs under each masthead and across the nameplate. Each room
+   keeps its material (walnut, chalkboard, cork, brass), so the desk still
+   reads as the desk, in this club's building. The broadcast booth stays the
+   network's. No classes of its own: everything is restyled by attribute; the masthead's
+   club pieces (mh-grade, mh-wall, mh-stripe) are in masthead.css. */
+
+:root[data-club] {
+  --club-accent: var(--club-accent-l);
+  --club-font: var(--font-broadcast);
+  --side: color-mix(in srgb, var(--club-deep) 85%, #000);
+  --side-muted: color-mix(in srgb, var(--club-glint) 45%, #7f8c97);
+}
+:root[data-club][data-theme="dark"] { --club-accent: var(--club-accent-d); }
+@media (prefers-color-scheme: dark) { :root[data-club]:not([data-theme="light"]) { --club-accent: var(--club-accent-d); } }
+:root[data-club][data-lettering="block"] { --club-font: var(--font-varsity); }
+:root[data-club][data-lettering="classic"] { --club-font: var(--font-serif); }
+
+/* The club's stripe, as a band image: after its sleeves, helmet or pants. */
+:root[data-club] { --club-stripes: linear-gradient(180deg, var(--club-2) 0 35%, var(--club-3) 35% 65%, var(--club-2) 65% 100%); }
+:root[data-club][data-stripe="triple"] { --club-stripes: linear-gradient(180deg, var(--club-3) 0 20%, var(--club-2) 20% 40%, var(--club-3) 40% 60%, var(--club-2) 60% 80%, var(--club-3) 80% 100%); }
+:root[data-club][data-stripe="helmet"] { --club-stripes: linear-gradient(180deg, var(--club-1) 0 28%, var(--club-3) 28% 42%, var(--club-2) 42% 58%, var(--club-3) 58% 72%, var(--club-1) 72% 100%); }
+:root[data-club][data-stripe="slash"] { --club-stripes: repeating-linear-gradient(115deg, var(--club-2) 0 12px, var(--club-1) 12px 22px, var(--club-3) 22px 25px, var(--club-1) 25px 35px); }
+:root[data-club][data-stripe="chevron"] { --club-stripes: conic-gradient(from 135deg at 50% 0, var(--club-2) 0 90deg, var(--club-1) 90deg 360deg) 0 0 / 18px 100%; }
+:root[data-club][data-stripe="panel"] { --club-stripes: linear-gradient(180deg, var(--club-2) 0 48%, var(--club-3) 48% 60%, var(--club-1) 60% 100%); }
+
+/* ---- Rooms in the club's colors ----
+   Each room's walls: the club's near-black worked into the room's own dark. */
+:root[data-club] [data-room]:not([data-room="booth"]) {
+  --room-hue: var(--club-hue);
+  --room-glint: var(--club-glint);
+  --room-accent: var(--club-accent);
+}
+:root[data-club] [data-room="desk"] { --room-base: color-mix(in srgb, var(--club-deep) 62%, #1f150d); }
+:root[data-club] [data-room="team"] { --room-base: color-mix(in srgb, var(--club-deep) 80%, #0d1a15); }
+:root[data-club] [data-room="building"] { --room-base: color-mix(in srgb, var(--club-deep) 75%, #0c1712); }
+:root[data-club] [data-room="draft"] { --room-base: color-mix(in srgb, var(--club-deep) 58%, #21150b); }
+:root[data-club] [data-room="office"] { --room-base: color-mix(in srgb, var(--club-deep) 72%, #0b1222); }
+:root[data-club] [data-room="league"] { --room-base: color-mix(in srgb, var(--club-deep) 55%, #05080d); }
+:root[data-club] [data-room="game"] { --room-base: color-mix(in srgb, var(--club-deep) 85%, #161a1f); }
+
+/* The film room's chalkboard is painted in the club's dark; its pressed tab in a lighter shade of it. */
+:root[data-club] [data-room="team"] {
+  --tm-slate: color-mix(in srgb, var(--club-deep) 82%, #15241d);
+  --tm-press: var(--tm-slate);
+}
+:root[data-club][data-theme="dark"] [data-room="team"] { --tm-press: color-mix(in srgb, var(--club-deep) 55%, var(--club-hue)); }
+@media (prefers-color-scheme: dark) { :root[data-club]:not([data-theme="light"]) [data-room="team"] { --tm-press: color-mix(in srgb, var(--club-deep) 55%, var(--club-hue)); } }
+
+/* The page takes a little more of the club than of a plain room. */
+:root[data-club] .main[data-room]:not([data-room="booth"]):not([data-room="game"]) { background: color-mix(in srgb, var(--paper) 91%, var(--room-hue)); }
+
+/* ---- The date board: the club's dark behind the clock ---- */
+:root[data-club] .scoreboard {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--club-deep) 70%, #121920) 0%, color-mix(in srgb, var(--club-deep) 40%, #05080b) 100%);
+  border-bottom: 0;
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 3px 0 0 var(--club-1), 0 6px 18px -10px rgb(0 0 0 / 0.6);
+}
+
+/* ---- The locker-room wall: the sidebar ---- */
+:root[data-club] .side-team {
+  background: var(--club-stripes) left bottom / 100% 9px no-repeat, var(--club-1);
+  color: var(--club-on-1);
+  padding-bottom: 1.45rem;
+  border-bottom: 0;
+}
+:root[data-club] .side .team-name { font-family: var(--club-font); }
+:root[data-club][data-lettering="block"] .side .team-name { font-weight: 400; font-size: 1.5rem; }
+:root[data-club][data-lettering="classic"] .side .team-name { text-transform: none; font-size: 1.75rem; }
+:root[data-club] .side .nav-item[aria-current="page"] { background: color-mix(in srgb, var(--club-glint) 16%, transparent); }
+:root[data-club] .side .nav-item[aria-current="page"]::before { background: var(--club-glint); }
+
+/* Counts on the wall take the club's bright color (a black second color would vanish). */
+:root[data-club] .side .badge:not(.quiet) { background: var(--club-glint); color: var(--club-deep); }

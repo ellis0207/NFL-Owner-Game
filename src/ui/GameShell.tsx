@@ -423,7 +423,7 @@ export function GameShell({ game, tick, changed, onLoad, onQuit }: Props) {
           )}
         </header>
         <main className="content">
-          <Masthead key={screen} screen={screen} pinned={pinned.includes(screen)} onPin={() => togglePin(screen)} title={screen === "Draft" ? `The ${DRAFT_YEAR} NFL Draft` : screen === "Schedule" ? `${team.name} ${RULES.season} schedule` : undefined} />
+          <Masthead key={screen} screen={screen} club={watching && !game.spectator?.follow ? undefined : team} pinned={pinned.includes(screen)} onPin={() => togglePin(screen)} title={screen === "Draft" ? `The ${DRAFT_YEAR} NFL Draft` : screen === "Schedule" ? `${team.name} ${RULES.season} schedule` : undefined} />
           {game.tutorial && <TutorialCoach game={game} act={step} go={go} onLeave={onQuit} />}
           {group.pages.length > 1 && (
             <div className="section-pages" role="group" aria-label={group.label}>

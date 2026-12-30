@@ -30,7 +30,7 @@
   background: linear-gradient(90deg, var(--team) 0 18%, var(--team-2) 18% 22%, var(--room-accent) 22% 100%);
   opacity: 0.95;
 }
-.mh-text { display: grid; gap: 0.3rem; padding: 1.25rem 1.5rem 1.35rem; max-width: min(62%, 44rem); }
+.mh-text { position: relative; z-index: 1; display: grid; gap: 0.3rem; padding: 1.25rem 1.5rem 1.35rem; max-width: min(62%, 44rem); }
 .mh-kicker {
   font-size: 0.7rem; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase;
   color: var(--room-glint); display: flex; align-items: center; gap: 0.5rem;
@@ -44,6 +44,32 @@
 .mh[data-room="desk"] .mh-title { font-variation-settings: "SOFT" 50, "WONK" 0; }
 .mh[data-room="draft"] .mh-title { font-size: clamp(1.7rem, 3vw, 2.45rem); }
 .mh-hint { color: rgb(245 242 236 / 0.8); font-size: 0.92rem; max-width: 56ch; }
+
+/* The club's building (club.css): the club's grade on the picture, its name
+   painted on the wall behind the title, its stripes under the masthead. */
+.mh-grade {
+  position: absolute; inset: 0; z-index: -2; pointer-events: none;
+  background: linear-gradient(115deg, var(--club-1) 0%, var(--club-1) 45%, var(--club-2) 100%);
+  mix-blend-mode: color; opacity: 0.5;
+}
+.mh-wall {
+  position: absolute; right: 1.2rem; bottom: 0.15rem; z-index: 0; pointer-events: none;
+  font-family: var(--club-font); font-weight: 700; text-transform: uppercase; white-space: nowrap;
+  font-size: clamp(3.5rem, 9vw, 7.5rem); line-height: 0.9; letter-spacing: 0.02em;
+  color: color-mix(in srgb, var(--club-glint) 13%, transparent);
+  -webkit-text-stroke: 1px color-mix(in srgb, var(--club-glint) 38%, transparent);
+}
+:root[data-lettering="block"] .mh-wall { font-weight: 400; }
+:root[data-lettering="classic"] .mh-wall { text-transform: none; font-style: italic; }
+.mh-dot { margin: 0 0.45rem; opacity: 0.7; }
+.mh-rule.mh-stripe { height: 7px; background: var(--club-stripes); opacity: 1; }
+.mh-rule.mh-stripe::after { content: ""; position: absolute; left: 0; right: 0; top: -2px; height: 2px; background: var(--club-1); }
+
+@media (max-width: 760px) {
+  .mh-wall { font-size: 2.6rem; right: 0.6rem; bottom: 0.25rem; }
+  .mh-rule.mh-stripe { height: 5px; }
+  .mh-club { display: none; }
+}
 
 /* On a phone the masthead is a thin strip: the page's content should start on the first screen. */
 @media (max-width: 760px) {
