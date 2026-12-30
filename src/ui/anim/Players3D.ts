@@ -98,10 +98,13 @@ function loadModel(url: string): Promise<Model3D | null> {
 /** How a clip's clock runs: by distance covered (strides, yards a cycle), or by time since it began. */
 interface Seg { from: number; clip: string; stride: number; back: boolean; start: number; rate: number; loop: boolean }
 
-const STRIDE: Record<string, number> = { walk: 1.5, jog: 2.5, run: 3.7, sprint: 4.4, carry: 3.7, carry2: 3.5, backpedal: 1.7, dropback: 1.5, shuffle: 1.4 };
+const STRIDE: Record<string, number> = { walk: 1.5, jog: 2.5, run: 3.7, sprint: 4.4, lumber: 2.7, carry: 3.7, carry2: 3.5, backpedal: 1.7, dropback: 1.5, shuffle: 1.4 };
+/** The moves that leave a man on the ground. */
+const DOWN = new Set(["prone", "tackled", "tackledside", "tackle", "tacklelow", "dive"]);
+const THROWS = new Set(["throw", "throwdeep", "throwquick"]);
 /** One-shot moves that play out once started (their length in the clip's 30 frames a second), unless he goes down. */
 const HOLD: Record<string, number> = { juke: 15, spin: 14, stiffarm: 18, cut: 12, swat: 14 };
-const LOOPS = new Set(["athletic", "zone", "pocket", "breakdown", "dropback", "carry2", "idle", "walk", "jog", "run", "sprint", "carry", "backpedal", "shuffle", "passset", "block", "rush", "stance3", "stance2", "ready", "under", "gun", "fourpt", "handsknees", "press", "off", "deep", "hold", "hips", "prone", "supine", "dance", "flex", "cheer", "ref_incomplete"]);
+const LOOPS = new Set(["athletic", "zone", "pocket", "breakdown", "dropback", "carry2", "idle", "walk", "jog", "run", "sprint", "lumber", "carry", "backpedal", "shuffle", "passset", "block", "rush", "bullrush", "stance3", "stance2", "ready", "under", "gun", "fourpt", "handsknees", "press", "off", "deep", "hold", "hips", "prone", "supine", "dance", "flex", "cheer", "ref_incomplete"]);
 
 export function hash(i: number, k: number): number {
   let h = (Math.imul(i + 11, 2654435761) ^ Math.imul(k + 3, 40503)) >>> 0;
@@ -227,10 +230,23 @@ export function plan(t: Track, i: number, seed: number, stretch = SIN): Plan {
       let carried = false;
       for (let g = Math.max(0, f - 6); g <= Math.min(last, f + 2); g++) if (t.holder[g] === i) carried = true;
       const prev = segs.at(-1);
-      clip = prev && (prev.clip === "tackled" || prev.clip === "tackle" || prev.clip === "dive" || prev.clip === "prone") ? (f - prev.from > 16 ? "prone" : prev.clip)
-        : carried ? "tackled" : sp > 3 ? "tackle" : "dive";
+      // Some carriers are taken down from the side and some tacklers go in low, each man his own way.
+      clip = prev && DOWN.has(prev.clip) ? (f - prev.from > 16 && prev.clip !== "tackledside" ? "prone" : prev.clip)
+        : carried ? (hash(seed + i, 23) < 0.4 ? "tackledside" : "tackled") : sp > 3 ? (hash(seed + i, 29) < 0.35 ? "tacklelow" : "tackle") : "dive";
     } else if (code === ACT.huddle) clip = t.team[i] === 2 ? "hips" : t.team[i] === 1 ? "hips" : "ready";
-    else if (code === ACT.throw) clip = "throw";
+    else if (code === ACT.throw) {
+      // The long ball gets a full wind-up and follow-through, a short one a quick flick.
+      const prev = segs.at(-1);
+      if (prev && THROWS.has(prev.clip)) clip = prev.clip;
+      else {
+        let g = f;
+        while (g < last && t.holder[g] === i) g++;
+        g = Math.min(last, g + 2);
+        while (g < last && t.holder[g] < 0 && t.ball[g * 3 + 2] > 0.3) g++;
+        const d = Math.hypot(t.ball[g * 3] - t.ball[f * 3], t.ball[g * 3 + 1] - t.ball[f * 3 + 1]);
+        clip = d > 30 ? "throwdeep" : d < 9 ? "throwquick" : "throw";
+      }
+    }
     else if (code === ACT.kick) clip = group === "P" ? "punt" : "kick";
     else if (code === ACT.catch) clip = t.ball[f * 3 + 2] > 2.2 ? "highpoint" : "catch";
     else if (code === ACT.cheer) {
@@ -247,7 +263,7 @@ export function plan(t: Track, i: number, seed: number, stretch = SIN): Plan {
     else if (code === ACT.set && sp <= 1.2) clip = line ? "stance3" : "ready";
     else if (code === ACT.block && sp <= 3.5) {
       const rel = Math.abs(wrap(headingOf(vx, vy, stretch) - heading[f]));
-      clip = sp > 0.8 && rel > 2 && t.team[i] === 0 ? "passset" : t.team[i] === 1 && line ? "rush" : "block";
+      clip = sp > 0.8 && rel > 2 && t.team[i] === 0 ? "passset" : t.team[i] === 1 && line ? (hash(seed + i, 31) < 0.35 ? "bullrush" : "rush") : "block";
     } else if (started && has && group === "QB" && sp < 1.6 && f < dead && code === ACT.auto) {
       // In the pocket: bouncing on his toes, ball up, eyes going through his reads (small drifts stay in it).
       clip = "pocket";
@@ -263,6 +279,8 @@ export function plan(t: Track, i: number, seed: number, stretch = SIN): Plan {
           else { clip = "shuffle"; back = rel < 0; }
         }
         if (has && t.team[i] !== 2 && sp >= 2) clip = "carry";
+        // A big man on the move runs like one: shorter strides, more upright, arms out.
+        else if (line && t.team[i] !== 2 && sp >= 2) clip = "lumber";
         stride = STRIDE[clip] ?? 0;
       }
       if (clip === "backpedal" && has && group === "QB") { clip = "dropback"; stride = STRIDE.dropback; }
@@ -310,7 +328,7 @@ export function plan(t: Track, i: number, seed: number, stretch = SIN): Plan {
     // A carrier comes out of a fall only by getting up.
     const prev = segs.at(-1);
     if (prev && HOLD[prev.clip] && code !== ACT.fall && f - prev.from < HOLD[prev.clip] * t.rate / 30) clip = prev.clip;
-    if (prev && (prev.clip === "prone" || prev.clip === "tackled" || prev.clip === "tackle" || prev.clip === "dive") && code !== ACT.fall) clip = "getup";
+    if (prev && DOWN.has(prev.clip) && code !== ACT.fall) clip = "getup";
     if (prev && prev.clip === "getup" && f - prev.from < 18) clip = "getup";
     if (!prev || prev.clip !== clip || prev.back !== back) {
       segs.push({ from: f, clip, stride, back, start: f / t.rate, rate, loop: LOOPS.has(clip) });
@@ -659,6 +677,9 @@ export class Squad {
             : x.name === "mask" && team !== 2 ? (cage ? hidden : kit.mask) : x.name === "cage" && team !== 2 ? (cage ? kit.cage : hidden)
             : x.name === "towel" && team !== 2 ? (towel ? kit.towel : hidden) : own[x.name] ?? kit[x.name] ?? x);
         m.material = mats.length === 1 ? mats[0] : mats;
+        // The broadcast body carries shading baked into its vertices (the creases under the pads, between the legs,
+        // inside the helmet): every surface on it is darkened by it.
+        if (W.hd && m.geometry.getAttribute("color")) for (const x of mats) if (!x.vertexColors) { x.vertexColors = true; x.needsUpdate = true; }
       });
       // A build from the man's real height and weight; linemen without a name are drawn big. The broadcast body
       // carries a lineman's and a receiver's build as shape keys, mixed by his body mass index (the mesh is a
@@ -794,7 +815,7 @@ export class Squad {
     if (!fig || !t) return false;
     const f = Math.min(t.pos[0].length / 2 - 1, Math.max(0, Math.floor(s * t.rate)));
     const c = fig.plan.segs[fig.plan.at[f]].clip;
-    return c === "prone" || c === "tackled" || c === "tackle" || c === "dive";
+    return DOWN.has(c);
   }
 
   dispose(): void {

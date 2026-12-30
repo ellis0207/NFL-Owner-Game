@@ -45,6 +45,8 @@ def export(out_dir, name="player3d"):
         export_frame_step=1, export_def_bones=False, export_optimize_animation_size=True,
         export_apply=False, export_skins=True, export_morph=True, export_morph_normal=True, export_lights=False, export_cameras=False,
         export_materials="EXPORT", export_image_format="NONE", export_yup=True,
+        # Only the broadcast player's baked shading goes out as vertex colors.
+        export_vertex_color="NAME", export_vertex_color_name="ao", export_all_vertex_colors=False,
     )
     final = os.path.join(out_dir, name + ".json")
     with open(path, "rb") as f:

@@ -107,6 +107,24 @@ def run_cycle(n, lean, reach, knee_hi, arm, **kw):
     return lambda i: stride(i / n, lean, reach, knee_hi, arm, **kw)
 
 
+def lumber(i, n=20):
+    """A big man on the move: shorter strides, the knees lower, more upright, arms out from the body and a heavy
+    landing (a lineman getting downfield, a tackle in pursuit)."""
+    p = stride(i / n, 8, 26, 74, 26)
+    p["armL"] = (p["armL"][0], 22, p["armL"][2]); p["armR"] = (p["armR"][0], 22, p["armR"][2])
+    p["air"] *= 0.35
+    return p
+
+
+def bull_rush(i, n=24):
+    """A bull rush: both hands locked out on the blocker's chest, low, driving him back with short hard steps."""
+    q = i / n
+    s = math.sin(2 * math.pi * q * 2)
+    return stand(hips=(48, 0, 3 * s), spine=(12, 0, 0), chest=(6, 0, 0), neck=(-46, 0, 0),
+                 legL=(46 + 12 * s, 10, 0), legR=(46 - 12 * s, 10, 0), kneeL=66 - 10 * s, kneeR=66 + 10 * s, footL=-14, footR=-14,
+                 armL=(84, 12, 10), armR=(84, 12, 10), elbL=12, elbR=12, handL=-40, handR=-40)
+
+
 def shuffle(i, n=16):
     """Side steps to his left, knees bent and hands ready."""
     q = i / n
@@ -292,6 +310,29 @@ def throw(i):
     return keyed([(0, set_), (4, step), (7, release), (9, follow), (16, follow)], i)
 
 
+def throw_deep(i):
+    """The long ball: the ball taken well back, a long stride at the target, everything thrown into it, and a full
+    follow-through down across the body."""
+    set_ = stand(hips=(4, 0, -48), spine=(-4, 0, -24), chest=(-10, 0, -12), neck=(6, 0, 60), legL=(12, 10, 0), legR=(-10, 14, 0),
+                 kneeL=26, kneeR=34, armL=(76, 34, 20), armR=(-6, 88, 90), elbL=56, elbR=100, handR=-40)
+    step = dict(set_, legL=(44, 6, 0), kneeL=22, hips=(6, 0, -42), legR=(-16, 12, 0))
+    release = stand(hips=(22, 0, 26), spine=(14, 0, 22), chest=(8, 0, 12), neck=(-10, 0, -26), legL=(40, 6, 0), legR=(-26, 10, 0),
+                    kneeL=30, kneeR=40, footR=40, armL=(-16, 44, 0), armR=(160, 26, 70), elbL=80, elbR=16)
+    follow = stand(hips=(34, 0, 40), spine=(20, 0, 24), neck=(-22, 0, -34), legL=(34, 6, 0), legR=(-6, 8, 0), kneeL=44, kneeR=46,
+                   footR=50, armL=(-18, 30, 0), armR=(54, -40, 40), elbL=80, elbR=24)
+    return keyed([(0, set_), (5, step), (9, release), (11, follow), (20, follow)], i)
+
+
+def throw_quick(i):
+    """A quick throw: no wind-up, the ball out from the ear with a flick and a short step."""
+    set_ = stand(hips=(10, 0, -30), spine=(2, 0, -14), neck=(-4, 0, 40), legL=(16, 8, 0), legR=(-2, 12, 0),
+                 kneeL=26, kneeR=28, armL=(62, 26, 20), armR=(40, 70, 70), elbL=74, elbR=104, handR=-20)
+    release = stand(hips=(14, 0, 10), spine=(8, 0, 10), neck=(-8, 0, -10), legL=(24, 6, 0), legR=(-12, 10, 0),
+                    kneeL=26, kneeR=32, armL=(10, 34, 0), armR=(130, 30, 60), elbL=80, elbR=30)
+    follow = dict(release, armR=(84, -6, 40), elbR=36, hips=(16, 0, 18))
+    return keyed([(0, set_), (3, release), (5, follow), (12, follow)], i)
+
+
 def catch(i):
     """Hands out to the ball, thumbs together, then the tuck."""
     reach = stand(hips=(10, 0, 0), spine=(4, 0, 0), neck=(-14, 0, 0), legL=(16, 6, 0), legR=(-6, 6, 0), kneeL=24, kneeR=24,
@@ -326,6 +367,27 @@ def tackle(i):
                  kneeL=40, kneeR=30, footR=40, armL=(90, 40, -30), armR=(90, 40, 30), elbL=80, elbR=80)
     down = dict(PRONE, armL=(130, 40, -20), armR=(130, 40, 20), elbL=70, elbR=70, neck=(-50, 0, 30))
     return keyed([(0, load), (4, wrap), (9, dict(wrap, root=(64, 0, 0), air=0.05)), (15, down)], i)
+
+
+def tackle_low(i):
+    """Cut down low: the shoulder into his thighs, both arms round his legs, and the tackler goes down on top."""
+    load = stand(hips=(56, 0, 0), spine=(14, 0, 0), neck=(-52, 0, 0), legL=(52, 10, 0), legR=(24, 10, 0), kneeL=86, kneeR=60,
+                 footL=-12, armL=(46, 30, 0), armR=(46, 30, 0), elbL=60, elbR=60)
+    shoot = stand(root=(52, 0, 0), hips=(30, 0, 0), spine=(8, 0, 0), neck=(-56, 0, -20), legL=(10, 8, 0), legR=(-36, 8, 0),
+                  kneeL=30, kneeR=20, footR=50, armL=(110, 30, -20), armR=(110, 30, 20), elbL=70, elbR=70, air=0.06)
+    down = dict(PRONE, armL=(120, 30, -30), armR=(120, 30, 30), elbL=90, elbR=90, neck=(-50, 0, -30))
+    return keyed([(0, load), (4, shoot), (9, dict(shoot, root=(78, 0, 0), air=0.02)), (14, down)], i)
+
+
+def tackled_side(i):
+    """The ball carrier hit from the side: his legs taken out, he twists and goes down on his hip and shoulder, the
+    ball held tight."""
+    hit = stand(root=(10, -14, 0), hips=(18, -10, -16), spine=(6, -6, 0), neck=(-14, 10, 0), legL=(4, 18, 0), legR=(-14, 2, 0),
+                kneeL=26, kneeR=44, armL=(70, 50, 0), armR=(30, 18, -35), elbL=30, elbR=118)
+    going = dict(hit, root=(24, -56, -30), legL=(20, 30, 0), legR=(6, 10, 0), kneeL=50, kneeR=70, armL=(90, 70, 0))
+    down = stand(root=(10, -84, -40), hips=(20, 0, 0), neck=(10, 20, 0), legL=(30, 10, 0), legR=(50, 8, 0), kneeL=60, kneeR=90,
+                 armL=(100, 40, 0), armR=(30, 18, -35), elbL=40, elbR=118)
+    return keyed([(0, hit), (5, going), (12, down)], i)
 
 
 def tackled(i):
@@ -566,6 +628,12 @@ CLIPS = {
     "handoff": (16, handoff, False),
     "take": (14, take, False),
     "throw": (18, throw, False),
+    "throwdeep": (22, throw_deep, False),
+    "throwquick": (13, throw_quick, False),
+    "lumber": (20, lumber, True),
+    "bullrush": (24, bull_rush, True),
+    "tacklelow": (16, tackle_low, False),
+    "tackledside": (14, tackled_side, False),
     "catch": (12, catch, False),
     "highpoint": (19, high_point, False),
     "dive": (14, dive, False),

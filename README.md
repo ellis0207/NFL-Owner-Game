@@ -820,14 +820,19 @@ over the field. The players are sprites rendered offline in Blender
 switches the field to a broadcast in 3D (a first proof, phase 0 of the
 graphics plan): the home club's own building from the Stadium Lab with a
 crowd filled in, a real field to scale with the home club's name in its end
-zones (no logos), sun or stadium lights by kickoff time, a roof when it is
+zones (no logos), sun or stadium lights by kickoff time (at night the stands
+fall into the dark under light banks on the rim, phones flash in the crowd and
+every man throws two shadows), a roof when it is
 shut, and a TV camera from the press box that follows the ball and widens on
 kicks. The players there are a fuller body (MakeHuman's CC0 base mesh under
 square shoulder pads, a real helmet shape with a two-bar mask or a lineman's
 cage, a visor and a cut uniform with numbers on the chest, back and
 shoulders) on the same skeleton and moves, built from each man's real height
-and weight (linemen carry a gut, receivers run lean), and each sets up in
-his position's stance before the snap. The feed says exactly
+and weight (linemen carry a gut, receivers run lean), shaded in the creases
+under the pads and between the legs, and each sets up in his position's
+stance before the snap; quarterbacks throw the long ball with a full wind-up
+and the short one with a flick, tacklers go in high or low and carriers go
+down forward or sideways, and big men run like big men. The feed says exactly
 what happened: who was hurt on a play, whether he is coming back and who
 replaced him; plays wiped out by a flag, with what the play was before it
 came back; every timeout; and alerts for a change at quarterback, before
