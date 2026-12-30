@@ -5,7 +5,7 @@
 import type { ReactNode } from "react";
 import { PAGE_ART, PAGE_HINT, PAGE_TITLE, ROOM_PLACE, roomOf, type Screen } from "./nav";
 
-export function Masthead({ screen, title, children, pinned, onPin }: {
+export function Masthead({ screen, title, children, pinned, onPin, club }: {
   screen: Screen;
   /** Overrides the page's usual title, such as the draft's year. */
   title?: string;
@@ -14,17 +14,21 @@ export function Masthead({ screen, title, children, pinned, onPin }: {
   /** Whether the page is pinned to the sidebar, and the switch for it. */
   pinned?: boolean;
   onPin?: () => void;
+  /** The club whose building this is: its name leads the kicker and is painted on the wall behind the title. */
+  club?: { city: string; name: string };
 }) {
   const room = roomOf(screen);
   return (
     <header className="mh" data-room={room} style={{ ["--mh-art" as string]: `url("art/${PAGE_ART[screen] ?? room}.webp")` }}>
+      {club && room !== "booth" && <span className="mh-grade" aria-hidden="true" />}
+      {club && room !== "booth" && <span className="mh-wall" aria-hidden="true">{club.name}</span>}
       <div className="mh-text">
-        <span className="mh-kicker">{ROOM_PLACE[room]}{onPin && <button className="mh-pin" aria-pressed={!!pinned} onClick={onPin} title={pinned ? "Unpin this page from the sidebar" : "Pin this page to the top of the sidebar"}>{pinned ? "★ Pinned" : "☆ Pin"}</button>}</span>
+        <span className="mh-kicker">{club && room !== "booth" ? <><span className="mh-club">{club.city} {club.name}<span className="mh-dot">·</span></span>{ROOM_PLACE[room]}</> : ROOM_PLACE[room]}{onPin && <button className="mh-pin" aria-pressed={!!pinned} onClick={onPin} title={pinned ? "Unpin this page from the sidebar" : "Pin this page to the top of the sidebar"}>{pinned ? "★ Pinned" : "☆ Pin"}</button>}</span>
         <h1 className="mh-title">{title ?? PAGE_TITLE[screen] ?? screen}</h1>
         <p className="mh-hint">{PAGE_HINT[screen]}</p>
         {children}
       </div>
-      <span className="mh-rule" aria-hidden="true" />
+      <span className={club && room !== "booth" ? "mh-rule mh-stripe" : "mh-rule"} aria-hidden="true" />
     </header>
   );
 }

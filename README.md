@@ -56,8 +56,12 @@ browser as the game loads.
 Each sidebar group is a room with its own look: the owner's desk, the film
 room, the cap office, the draft war room, the boardroom, the stadium and the
 game manual. Every page opens under a header picture of its room, rendered in
-Blender, with the room's own type and colors; your club's colors stay the
-accent everywhere, and the date header is a stadium board. Today reads as a
+Blender, with the room's own type and materials, all built in your club's
+colors: the sidebar is your club's wall with its stripes on the nameplate,
+every room's walls, accents and header pictures take the club's palette, and
+the club's name is painted behind each page's title in lettering of its own
+(block, classic or modern), so the Steelers' building feels nothing like the
+Dolphins'. The date header is a stadium board in the club's dark. Today reads as a
 morning brief, the Inbox as a mail tray, Standings as a wall of division
 boards, and Owners shows each vote as a chamber with a seat per club. In the film room
 the Roster opens as a depth-chart board (defense, the line of scrimmage,

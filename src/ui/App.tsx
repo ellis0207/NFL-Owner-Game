@@ -5,6 +5,7 @@ import type { GameState } from "../engine/types";
 import { holdAutosave, readAutosave, writeAutosave } from "../save/local";
 import { NEW_KEY, RESUME_KEY, switchEraSafely, type EraSwitchResult } from "../save/era";
 import { onColor } from "./format";
+import { applyClubTheme } from "./clubLook";
 import { GameShell } from "./GameShell";
 import { NewGame } from "./NewGame";
 import { TitleScreen } from "./TitleScreen";
@@ -52,11 +53,12 @@ function watchingNew(): boolean {
 }
 
 export function applyTeamColors(team: string | null): void {
-  const [primary, secondary] = team ? TEAM_COLORS[team] : ["#2b3a4a", "#9fb0c0"];
+  const [primary, secondary] = (team && TEAM_COLORS[team]) || ["#2b3a4a", "#9fb0c0"];
   const root = document.documentElement.style;
   root.setProperty("--team", primary);
   root.setProperty("--team-ink", onColor(primary));
   root.setProperty("--team-2", secondary === "#FFFFFF" || secondary === "#000000" ? "#c9d1d8" : secondary);
+  applyClubTheme(team);
 }
 
 export function App({ initial: given }: { initial?: GameState }) {
