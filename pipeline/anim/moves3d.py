@@ -176,6 +176,59 @@ SUPINE = stand(root=(-84, 0, 0), neck=(30, 0, 0), legL=(10, 12, 0), legR=(30, 8,
                armL=(20, 50, 0), armR=(30, 40, 0), elbL=40, elbR=30)
 
 
+# More of the line's and the secondary's set poses, from the broadcast stills: a tackle down on both hands, a
+# linebacker or a back with his hands on his thighs, a corner pressed up on his man, a corner or safety off in his
+# backpedal stance, a deep safety standing tall.
+FOURPT = stand(hips=(74, 0, 0), spine=(8, 0, 0), chest=(4, 0, 0), neck=(-64, 0, 0), head=(-12, 0, 0),
+               legL=(80, 13, 0), legR=(86, 11, 0), kneeL=108, kneeR=114, footL=-28, footR=-30,
+               armL=(80, 8, 0), armR=(80, 8, 0), elbL=6, elbR=6, handL=-30, handR=-30)
+HANDS_KNEES = stand(hips=(36, 0, 0), spine=(8, 0, 0), chest=(2, 0, 0), neck=(-34, 0, 0), head=(-6, 0, 0),
+                    legL=(36, 15, 0), legR=(36, 15, 0), kneeL=62, kneeR=62, footL=-14, footR=-14,
+                    armL=(22, 0, -24), armR=(22, 0, -24), elbL=34, elbR=34, handL=-4, handR=-4)
+PRESS = stand(hips=(34, 0, 0), spine=(10, 0, 0), chest=(4, 0, 0), neck=(-32, 0, 0), legL=(34, 18, 0), legR=(34, 18, 0),
+              kneeL=62, kneeR=62, footL=-14, footR=-14, armL=(56, 18, 8), armR=(56, 18, 8), elbL=92, elbR=92, handL=-20, handR=-20)
+OFF = stand(hips=(30, 0, -10), spine=(6, 0, 0), chest=(2, 0, 0), neck=(-28, 0, 10), legL=(32, 10, 0), legR=(2, 12, 0),
+            kneeL=52, kneeR=36, footL=-12, footR=4, armL=(26, 12, 0), armR=(18, 12, 0), elbL=72, elbR=66, handL=-10, handR=-10)
+DEEP = stand(hips=(16, 0, 0), spine=(4, 0, 0), neck=(-14, 0, 0), legL=(18, 12, 0), legR=(10, 12, 0), kneeL=30, kneeR=24,
+             footL=-6, footR=-4, armL=(22, 12, 0), armR=(18, 12, 0), elbL=62, elbR=58)
+
+
+def scanning(pose, n=72, look=24, sway=0.0):
+    """A held set pose with the eyes working: the head turns to one side, back through the middle and to the other
+    over the loop (the quarterback reading the defense, a linebacker or safety reading the backfield), breathing,
+    and the weight rocking a little from foot to foot when he is up off the ground."""
+    def f(i):
+        a = 2 * math.pi * i / n
+        p = dict(pose)
+        turn = look * (math.sin(a) + 0.25 * math.sin(3 * a))
+        b = math.sin(a * 2)
+        p["neck"] = (pose["neck"][0] - 1.2 * b, pose["neck"][1], pose["neck"][2] + turn * 0.7)
+        p["head"] = (pose["head"][0], pose["head"][1], pose["head"][2] + turn * 0.3)
+        p["chest"] = (pose["chest"][0] + 1.2 * b, pose["chest"][1], pose["chest"][2] + turn * 0.1)
+        if sway:
+            w = math.sin(a * 2 + 0.6)
+            p["hips"] = (pose["hips"][0], pose["hips"][1] + sway * w, pose["hips"][2])
+            p["kneeL"] = pose["kneeL"] + 3 * sway * max(0.0, w)
+            p["kneeR"] = pose["kneeR"] + 3 * sway * max(0.0, -w)
+        return p
+    return f
+
+
+def cadence(pose, n=60):
+    """The quarterback under center or in the gun calling the signals: eyes left, back through the middle, eyes
+    right, a beat looking straight down the middle before the snap."""
+    def f(i):
+        q = (i % n) / n
+        turn = curve([(0.0, 0.0), (0.18, 30.0), (0.36, 30.0), (0.5, 0.0), (0.62, -28.0), (0.8, -28.0), (0.92, 0.0)], q)
+        b = math.sin(2 * math.pi * q * 2)
+        p = dict(pose)
+        p["neck"] = (pose["neck"][0] - 1.0 * b, pose["neck"][1], pose["neck"][2] + turn * 0.7)
+        p["head"] = (pose["head"][0], pose["head"][1], pose["head"][2] + turn * 0.3)
+        p["chest"] = (pose["chest"][0] + 1.0 * b, pose["chest"][1], pose["chest"][2] + turn * 0.12)
+        return p
+    return f
+
+
 def idle(i, n=60):
     b = math.sin(2 * math.pi * i / n)
     return stand(spine=(2 + b, 0, 0), chest=(1 + b, 0, 0), neck=(-3, 0, 4 * b), hips=(0, 1.5 * b, 0),
@@ -497,8 +550,13 @@ CLIPS = {
     "stance3": (40, breathe(STANCE3), True),
     "stance2": (40, breathe(STANCE2), True),
     "ready": (40, breathe(READY), True),
-    "under": (40, breathe(UNDER), True),
-    "gun": (40, breathe(GUN), True),
+    "under": (60, cadence(UNDER), True),
+    "gun": (60, cadence(GUN), True),
+    "fourpt": (40, breathe(FOURPT), True),
+    "handsknees": (72, scanning(HANDS_KNEES, 72, 18, 1.0), True),
+    "press": (48, scanning(PRESS, 48, 8, 2.0), True),
+    "off": (72, scanning(OFF, 72, 14, 1.5), True),
+    "deep": (72, scanning(DEEP, 72, 26, 2.0), True),
     "hold": (40, breathe(HOLD), True),
     "hips": (60, breathe(HIPS_HANDS, 60), True),
     "prone": (40, breathe(PRONE), True),
