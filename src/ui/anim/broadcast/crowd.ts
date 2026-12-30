@@ -33,7 +33,13 @@ export interface CrowdMood { time: { value: number }; home: { value: number }; a
  * `perSeat` is how many fans each Lab seat sample stands for (3 at full quality, fewer on a slower device); the
  * share of seats filled is the same at any quality.
  */
-export function buildCrowd(bowl: Bowl, home: [string, string], away: [string, string], fill: number, perSeat = 3): { mesh: THREE.InstancedMesh; mood: CrowdMood } {
+/**
+ * Under the lights (night given as how bright the lowest rows stay, how much of that the top rows lose, and the
+ * building's height) the stands fall away into the dark, faces and all, and here and there a phone's flash goes off.
+ */
+export interface CrowdNight { low: number; drop: number; top: number }
+
+export function buildCrowd(bowl: Bowl, home: [string, string], away: [string, string], fill: number, perSeat = 3, night: CrowdNight | null = null): { mesh: THREE.InstancedMesh; mood: CrowdMood } {
   const plain = ["#f2f2f0", "#2b2d31", "#5b6b84", "#8a8f96", "#3e4a3c", "#a8432f"];
   const spots: { at: THREE.Vector3; color: THREE.Color; keep: number; side: number }[] = [];
   let top = 1;
@@ -63,24 +69,33 @@ export function buildCrowd(bowl: Bowl, home: [string, string], away: [string, st
     shader.uniforms.crowdTime = mood.time;
     shader.uniforms.homeMood = mood.home;
     shader.uniforms.awayMood = mood.away;
+    shader.uniforms.nightShade = { value: night ? new THREE.Vector3(night.low, night.drop, night.top) : new THREE.Vector3(1, 0, 0) };
     // A fan's mood stands him up and, past a point, has him jumping, each to his own beat; a calm crowd only shifts.
     shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>
         varying float vSkin;
+        varying float vShade;
+        varying float vFlash;
         attribute float fanSide;
-        uniform float crowdTime, homeMood, awayMood;`)
+        uniform float crowdTime, homeMood, awayMood;
+        uniform vec3 nightShade;`)
       .replace("#include <begin_vertex>", `#include <begin_vertex>
         vSkin = fract(sin(float(gl_InstanceID) * 12.9898) * 43758.5453);
         float beat = fract(sin(float(gl_InstanceID) * 78.233) * 12543.31);
         float mood = mix(awayMood, homeMood, fanSide) * (0.55 + 0.45 * beat);
         transformed.y *= 1.0 + smoothstep(0.15, 0.5, mood) * 0.32;
         transformed.y += smoothstep(0.45, 0.9, mood) * abs(sin(crowdTime * (6.0 + beat * 3.0) + beat * 6.283)) * 0.45;
-        transformed.x += sin(crowdTime * (1.2 + beat) + beat * 40.0) * 0.04 * (1.0 + mood * 3.0) * position.y;`);
-    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vSkin;")
+        transformed.x += sin(crowdTime * (1.2 + beat) + beat * 40.0) * 0.04 * (1.0 + mood * 3.0) * position.y;
+        float rowY = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;
+        vShade = nightShade.x - nightShade.y * clamp(rowY / max(10.0, nightShade.z), 0.0, 1.0);
+        float slot = floor(crowdTime * 5.0 + beat * 7.0);
+        vFlash = nightShade.z > 0.0 ? step(0.9988, fract(sin(float(gl_InstanceID) * 91.7 + slot * 17.31) * 43758.5453)) : 0.0;`);
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vSkin;\nvarying float vShade;\nvarying float vFlash;")
       .replace("#include <map_fragment>", "vec4 fan = texture2D(map, vMapUv);\ndiffuseColor.a = max(fan.r, fan.g);")
       .replace("#include <color_fragment>", `vec3 skin = mix(vec3(0.16, 0.08, 0.04), vec3(0.75, 0.52, 0.38), vSkin);
-        diffuseColor.rgb = mix(diffuseColor.rgb * vColor.rgb, skin, fan.g);`);
+        diffuseColor.rgb = mix(diffuseColor.rgb * vColor.rgb, skin, fan.g) * vShade;`)
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(3.5) * vFlash * fan.g;");
   };
-  mat.customProgramCacheKey = () => "crowd2";
+  mat.customProgramCacheKey = () => "crowd3";
   const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, spots.length));
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
   spots.forEach((s, i) => {

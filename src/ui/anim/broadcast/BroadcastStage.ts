@@ -10,6 +10,7 @@ import type { Track } from "../book";
 import { Squad, type Model3D } from "../Players3D";
 import { buildCrowd, type CrowdMood } from "./crowd";
 import { buildField, HALF_W } from "./field";
+import { lightBanks, shadeStands, STANDS_DROP, STANDS_LOW } from "./lights";
 import { buildSidelines } from "./sideline";
 import { buildBowl } from "./stadium";
 import { buildWeather, type Precip, type WeatherLayer } from "./weather";
@@ -52,6 +53,8 @@ export class BroadcastStage {
   private scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(20, 16 / 9, 1, 1200);
   private sun: THREE.DirectionalLight;
+  /** At night, the banks across the field: a second light with its own shadow, so each man throws two. */
+  private bank: THREE.DirectionalLight | null = null;
   private squad: Squad;
   private path: { x: Float32Array; z: Float32Array; fov: Float32Array } | null = null;
   private resting: [number, number] = [0, 0];
@@ -80,12 +83,13 @@ export class BroadcastStage {
     const scene = this.scene;
     const pm = new THREE.PMREMGenerator(r);
     scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environmentIntensity = set.night ? 0.2 : 0.45;
     pm.dispose();
 
     // Sky, haze and light: an afternoon sun, night under the stadium lights, or a roof overhead; rain and snow bring
     // a grey sky, thicker haze and a softer sun.
     const indoor = set.roof === "dome";
+    const night = set.night && !indoor;
+    scene.environmentIntensity = night ? 0.1 : set.night ? 0.2 : 0.45;
     const precip: Precip = indoor ? "none" : set.precip;
     const grey = precip !== "none";
     const sky = document.createElement("canvas");
@@ -93,7 +97,7 @@ export class BroadcastStage {
     const sg = sky.getContext("2d")!;
     const grad = sg.createLinearGradient(0, 0, 0, 256);
     if (indoor) { grad.addColorStop(0, "#2a2d33"); grad.addColorStop(1, "#4a4e55"); }
-    else if (set.night) { grad.addColorStop(0, "#05080f"); grad.addColorStop(0.7, "#121a2b"); grad.addColorStop(1, "#253049"); }
+    else if (set.night) { grad.addColorStop(0, "#020307"); grad.addColorStop(0.62, "#080d19"); grad.addColorStop(1, "#1c2539"); }
     else if (grey) { grad.addColorStop(0, "#6d747d"); grad.addColorStop(0.65, "#9aa1a9"); grad.addColorStop(1, "#c3c8cd"); }
     else { grad.addColorStop(0, "#5b8fcf"); grad.addColorStop(0.65, "#a9c8e6"); grad.addColorStop(1, "#dfe8ee"); }
     sg.fillStyle = grad; sg.fillRect(0, 0, 4, 256);
@@ -102,21 +106,31 @@ export class BroadcastStage {
     scene.background = bg;
     scene.fog = grey
       ? new THREE.Fog(set.night ? 0x2a3040 : precip === "snow" ? 0xc9ced4 : 0xa4abb3, precip === "snow" ? 70 : 110, precip === "snow" ? 330 : 420)
-      : new THREE.Fog(indoor ? 0x3b3f46 : set.night ? 0x1a2236 : 0xcfdde8, 220, 700);
+      : night ? new THREE.Fog(0x060a14, 170, 560) : new THREE.Fog(indoor ? 0x3b3f46 : 0xcfdde8, 220, 700);
 
     // The sky's share of the light is kept low enough that the sun (or the light banks) casts a real shadow; at
     // night the stands fall away into the dark and the field shines under the lights.
-    scene.add(new THREE.HemisphereLight(indoor ? 0xf4f1ea : set.night ? 0x9fb4ff : 0xdfeaff, 0x3c4a2e, indoor ? 1.2 : set.night ? 0.4 : 0.8));
-    this.sun = new THREE.DirectionalLight(set.night || indoor || grey ? 0xf3f6ff : 0xfff1dc, indoor ? 2.4 : set.night ? 3.0 : grey ? 2.2 : 3.6);
+    scene.add(new THREE.HemisphereLight(indoor ? 0xf4f1ea : night ? 0x8fa6e6 : 0xdfeaff, night ? 0x1f2a18 : 0x3c4a2e, indoor ? 1.2 : night ? 0.28 : 0.8));
+    this.sun = new THREE.DirectionalLight(night || indoor || grey ? 0xf3f6ff : 0xfff1dc, indoor ? 2.4 : night ? 2.5 : grey ? 2.2 : 3.6);
     this.sun.castShadow = q.shadow > 0;
     this.sun.shadow.mapSize.set(q.shadow || 512, q.shadow || 512);
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.03;
     this.sun.shadow.radius = 3;
-    // Under cloud the shadows go faint, as they do on a grey afternoon.
-    this.sun.shadow.intensity = grey && !set.night ? 0.45 : 0.85;
+    // Under cloud the shadows go faint, as they do on a grey afternoon; under the lights each bank's shadow is
+    // only part dark, and where two cross the grass is darkest.
+    this.sun.shadow.intensity = night ? 0.7 : grey ? 0.45 : 0.85;
     scene.add(this.sun, this.sun.target);
-    if (set.night || indoor) {
+    if (night) {
+      const bank = (this.bank = new THREE.DirectionalLight(0xe6ecff, 2.1));
+      bank.castShadow = q.shadow > 0;
+      bank.shadow.mapSize.set(q.shadow || 512, q.shadow || 512);
+      bank.shadow.bias = -0.0004;
+      bank.shadow.normalBias = 0.03;
+      bank.shadow.radius = 3;
+      bank.shadow.intensity = 0.6;
+      scene.add(bank, bank.target);
+    } else if (indoor) {
       // A second bank of lights from across the field, softer, so nothing goes black on the far side.
       const fill = new THREE.DirectionalLight(0xe8eeff, indoor ? 1.0 : 1.1);
       fill.position.set(-40, 90, -120);
@@ -129,12 +143,18 @@ export class BroadcastStage {
     if (set.venue) {
       try {
         const bowl = buildBowl(set.venue.v, set.venue.c, set.homeName, set.homeColors);
-        // Under the lights the stands sit in shadow beside the bright field.
-        if (set.night && !indoor) bowl.group.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; m?.color?.multiplyScalar(0.6); });
         if (bowl.roof && !indoor) bowl.roof.visible = set.roof === "retractable" ? false : bowl.roof.visible;
         scene.add(bowl.group);
-        const crowd = buildCrowd(bowl, set.homeColors, set.awayColors, set.fill, q.fans);
-        if (set.night && !indoor) (crowd.mesh.material as THREE.MeshStandardMaterial).color.multiplyScalar(0.6);
+        // Under the lights the stands fall away into the dark above the bright field, the fans with them, and the
+        // light banks blaze along the rim.
+        bowl.group.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(bowl.group);
+        if (night) {
+          shadeStands(bowl.group, box.max.y);
+          if (!bowl.roof?.visible) scene.add(lightBanks(box));
+        }
+        const crowd = buildCrowd(bowl, set.homeColors, set.awayColors, set.fill, q.fans,
+          night ? { low: STANDS_LOW * 1.25, drop: STANDS_DROP * 1.25, top: box.max.y } : null);
         scene.add(crowd.mesh);
         this.mood = crowd.mood;
       } catch {
@@ -247,6 +267,14 @@ export class BroadcastStage {
     const sc = this.sun.shadow.camera;
     sc.left = -45; sc.right = 45; sc.top = 45; sc.bottom = -45; sc.near = 10; sc.far = 220;
     sc.updateProjectionMatrix();
+    if (this.bank) {
+      // The second bank high over the far side and the other end, so its shadows fall the other way.
+      this.bank.position.set(cx + 40, 62, cz - 50);
+      this.bank.target.position.set(cx, 0, cz);
+      const bc = this.bank.shadow.camera;
+      bc.left = -45; bc.right = 45; bc.top = 45; bc.bottom = -45; bc.near = 10; bc.far = 220;
+      bc.updateProjectionMatrix();
+    }
   }
 
   draw(s: number, cssW: number, cssH: number, dpr: number): void {
