@@ -677,6 +677,9 @@ export class Squad {
             : x.name === "mask" && team !== 2 ? (cage ? hidden : kit.mask) : x.name === "cage" && team !== 2 ? (cage ? kit.cage : hidden)
             : x.name === "towel" && team !== 2 ? (towel ? kit.towel : hidden) : own[x.name] ?? kit[x.name] ?? x);
         m.material = mats.length === 1 ? mats[0] : mats;
+        // The broadcast body carries shading baked into its vertices (the creases under the pads, between the legs,
+        // inside the helmet): every surface on it is darkened by it.
+        if (W.hd && m.geometry.getAttribute("color")) for (const x of mats) if (!x.vertexColors) { x.vertexColors = true; x.needsUpdate = true; }
       });
       // A build from the man's real height and weight; linemen without a name are drawn big. The broadcast body
       // carries a lineman's and a receiver's build as shape keys, mixed by his body mass index (the mesh is a

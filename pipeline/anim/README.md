@@ -22,7 +22,7 @@ the sprites below when it doesn't:
   facemask and stripe, shoulder pads, number patches (back, chest and the
   shoulders), an official's cap, and the football with its laces. Each
   surface has its own material name, which the game colors per club.
-- `moves3d.py` holds about 60 moves as joint angles (runs, backpedal,
+- `moves3d.py` holds about 65 moves as joint angles (runs, backpedal,
   shuffle, stances, pass sets, blocks, rush moves, the snap, handoffs,
   throws, catches, tackles, falls, getting up, jukes, spins, stiff arms,
   kicks, punts, celebrations, officials' signals). Each pose is set down so
@@ -58,6 +58,9 @@ the sprites below when it doesn't:
   and the feet become shoes. The helmet is a shell with its stripe, ear
   holes, liner and rubber edge, a two-bar mask or a lineman's cage, a chin
   strap and a visor, over the body's own face; a towel hangs at the waist.
+  Ambient occlusion is baked into every piece's vertices (`ao`, with the arms
+  out from the sides so the rest pose leaves no dark bands) and goes out as
+  the glTF's vertex colors, which the game multiplies into each surface.
 - `look.py` renders close-ups of the broadcast player in any moves, to judge
   the model by eye: `blender -b -P pipeline/anim/look.py -- <makehuman data>
   out.png ready:0 stance3:0 [--build heavy:1.6] [--cam front|side|back|three]`.

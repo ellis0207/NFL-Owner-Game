@@ -812,6 +812,59 @@ def cap(hm):
     return P._piece("cap", build, ["cap"])
 
 
+# How dark the baked shading goes where the body hides itself (1 is the full occlusion, 0 none), and how far a
+# ray looks for something in the way (metres).
+AO_STRENGTH, AO_DISTANCE = 0.72, 0.16
+
+
+def bake_ao(arm, hide=()):
+    """
+    Shading baked into every piece's vertices as `ao`: the creases under the pads, the armpits, between the legs,
+    inside the collar and the helmet, where light from the sky can't get in. It is baked with the arms out from the
+    sides and the feet apart, so the rest pose's arms against the body leave no dark bands down the ribs. The game
+    multiplies each surface's color by it.
+    """
+    import moves3d
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 64
+    if scene.world is None:
+        scene.world = bpy.data.worlds.new("sky")
+    scene.world.light_settings.distance = AO_DISTANCE
+    p = moves3d.stand(armL=(0, 38, 0), armR=(0, 38, 0), elbL=8, elbR=8, legL=(0, 7, 0), legR=(0, 7, 0))
+    _, head, _, d = moves3d.solve(p)
+    for pb in arm.pose.bones:
+        r = arm.data.bones[pb.name].matrix_local.to_quaternion()
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = r.inverted() @ d[pb.name] @ r
+    bpy.context.view_layer.update()
+    for o in hide:
+        o.hide_render = True
+    meshes = [o for o in arm.children if o.type == "MESH"]
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in meshes:
+        attr = o.data.color_attributes.new("ao", "FLOAT_COLOR", "POINT")
+        o.data.color_attributes.active_color = attr
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = meshes[0]
+    bpy.ops.object.bake(type="AO", target="VERTEX_COLORS")
+    for o in meshes:
+        a = o.data.color_attributes["ao"]
+        c = np.empty(len(a.data) * 4, dtype=np.float32)
+        a.data.foreach_get("color", c)
+        c = c.reshape(-1, 4)
+        k = 1.0 - AO_STRENGTH * (1.0 - np.clip(c[:, 0], 0.0, 1.0))
+        c[:, 0] = c[:, 1] = c[:, 2] = k
+        c[:, 3] = 1.0
+        a.data.foreach_set("color", c.ravel())
+    for o in hide:
+        o.hide_render = False
+    for pb in arm.pose.bones:
+        pb.rotation_quaternion = (1, 0, 0, 0)
+    bpy.context.view_layer.update()
+
+
 def build(mh):
     """The broadcast player in a fresh scene, on our skeleton moved to the body's joints."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -838,4 +891,5 @@ def build(mh):
     P.skin(c, arm, rigid=lambda p: "head")
     ball = P.football()
     ball.location = (0, 1.2, 0.3)
+    bake_ao(arm, hide=(ball,))
     return arm, ball
