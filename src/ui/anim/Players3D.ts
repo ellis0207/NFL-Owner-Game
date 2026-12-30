@@ -231,7 +231,7 @@ export function plan(t: Track, i: number, seed: number, stretch = SIN): Plan {
       for (let g = Math.max(0, f - 6); g <= Math.min(last, f + 2); g++) if (t.holder[g] === i) carried = true;
       const prev = segs.at(-1);
       // Some carriers are taken down from the side and some tacklers go in low, each man his own way.
-      clip = prev && DOWN.has(prev.clip) ? (f - prev.from > 16 ? "prone" : prev.clip)
+      clip = prev && DOWN.has(prev.clip) ? (f - prev.from > 16 && prev.clip !== "tackledside" ? "prone" : prev.clip)
         : carried ? (hash(seed + i, 23) < 0.4 ? "tackledside" : "tackled") : sp > 3 ? (hash(seed + i, 29) < 0.35 ? "tacklelow" : "tackle") : "dive";
     } else if (code === ACT.huddle) clip = t.team[i] === 2 ? "hips" : t.team[i] === 1 ? "hips" : "ready";
     else if (code === ACT.throw) {
